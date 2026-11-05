@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <vector>
 
 #include "auxiliary_output.h"
 #include "common.h"
@@ -91,6 +92,115 @@ bool hasQueryParameter(const String& url, const String& parameterName) {
       || url.indexOf("&" + parameterName + "=") != -1;
 }
 
+int hexDigitValue(char c) {
+  if (c >= '0' && c <= '9') {
+    return c - '0';
+  }
+  if (c >= 'A' && c <= 'F') {
+    return c - 'A' + 10;
+  }
+  if (c >= 'a' && c <= 'f') {
+    return c - 'a' + 10;
+  }
+
+  return -1;
+}
+
+bool parseRawHexColor(String rawColor, CRGB& color) {
+  rawColor.trim();
+  if (rawColor.length() != 6) {
+    return false;
+  }
+
+  unsigned long colorCode = 0;
+  for (int i = 0; i < rawColor.length(); i++) {
+    int value = hexDigitValue(rawColor.charAt(i));
+    if (value < 0) {
+      return false;
+    }
+
+    colorCode = (colorCode << 4) | static_cast<unsigned long>(value);
+  }
+
+  color = CRGB(colorCode);
+  return true;
+}
+
+bool parseNonNegativeInt(const String& value, int& parsedValue) {
+  if (value.length() == 0) {
+    return false;
+  }
+
+  long result = 0;
+  for (int i = 0; i < value.length(); i++) {
+    char c = value.charAt(i);
+    if (c < '0' || c > '9') {
+      return false;
+    }
+
+    int digit = c - '0';
+    if (result > (2147483647L - digit) / 10L) {
+      return false;
+    }
+
+    result = result * 10L + digit;
+  }
+
+  parsedValue = static_cast<int>(result);
+  return true;
+}
+
+bool parseColorSegment(String token, LedColorSegment& segment) {
+  token.trim();
+
+  int dashIdx = token.indexOf('-');
+  int colonIdx = token.indexOf(':');
+  if (dashIdx <= 0 || colonIdx <= dashIdx + 1 || colonIdx >= token.length() - 1) {
+    return false;
+  }
+
+  int startIndex = 0;
+  int endIndex = 0;
+  CRGB color;
+  if (!parseNonNegativeInt(token.substring(0, dashIdx), startIndex)
+      || !parseNonNegativeInt(token.substring(dashIdx + 1, colonIdx), endIndex)
+      || !parseRawHexColor(token.substring(colonIdx + 1), color)
+      || endIndex <= startIndex) {
+    return false;
+  }
+
+  segment.startIndex = startIndex;
+  segment.endIndex = endIndex;
+  segment.color = color;
+  return true;
+}
+
+bool parseColorSegments(String segmentList, std::vector<LedColorSegment>& segments) {
+  segmentList.trim();
+  if (segmentList.length() == 0 || segmentList.charAt(segmentList.length() - 1) == ',') {
+    return false;
+  }
+
+  segments.clear();
+  int tokenStart = 0;
+  while (tokenStart < segmentList.length()) {
+    int tokenEnd = segmentList.indexOf(',', tokenStart);
+    if (tokenEnd == -1) {
+      tokenEnd = segmentList.length();
+    }
+
+    LedColorSegment segment{};
+    if (!parseColorSegment(segmentList.substring(tokenStart, tokenEnd), segment)) {
+      return false;
+    }
+
+    segments.push_back(segment);
+    tokenStart = tokenEnd + 1;
+  }
+
+  return !segments.empty();
+}
+
 void forEachRequestedStrip(CommandRequest& request, const std::function<void(int)>& fn) {
   if (request.hasParam("stripIdx")) {
     fn(request.param("stripIdx").toInt());
@@ -147,6 +257,27 @@ void startTaskStrobeRandom(CommandRequest& request) {
 }
 
 void startTaskSolidColor(CommandRequest& request) {
+  if (request.hasParam("segments")) {
+    CRGB baseColor = CRGB::Black;
+    if (request.hasParam("base-color") && !parseRawHexColor(request.param("base-color"), baseColor)) {
+      request.send(400, "text/plain", "Command solid-color: Invalid base-color parameter.");
+      return;
+    }
+
+    std::vector<LedColorSegment> segments;
+    if (!parseColorSegments(request.param("segments"), segments)) {
+      request.send(400, "text/plain", "Command solid-color: Invalid segments parameter.");
+      return;
+    }
+
+    forEachRequestedStrip(request, [&](int stripIdx) {
+      Serial.printf("Filling strip idx %d [%d] with %d color segment(s)\n",
+          stripIdx, DVC_DATA_PIN_LIST[stripIdx], static_cast<int>(segments.size()));
+      requestFillSegments(stripIdx, baseColor, segments.data(), segments.size());
+    });
+    return;
+  }
+
   if (request.hasParam("color")) {
     CRGB color = htmlColor2Crgb(request.param("color"));
 

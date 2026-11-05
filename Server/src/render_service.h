@@ -4,10 +4,17 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
+struct LedColorSegment {
+  int startIndex;
+  int endIndex;
+  CRGB color;
+};
+
 void initRenderService();
 
 void requestAbortRender(int stripIdx = -1);
 void requestFillSolid(int stripIdx, CRGB color);
+void requestFillSegments(int stripIdx, CRGB baseColor, const LedColorSegment* segments, size_t segmentCount);
 void requestFillGradientHSV(int stripIdx, CHSV chsvStart, CHSV chsvEnd);
 void requestFillRangeHSV(int stripIdx, int startIndex, int endIndex, CHSV color);
 void requestFillSection(int stripIdx, int sectionCount, int sectionIdx, CRGB color);

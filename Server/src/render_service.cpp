@@ -18,6 +18,7 @@ constexpr uint32_t kRenderQueueLength = 16;
 enum class RenderCommandType {
   Abort,
   FillSolid,
+  FillSegments,
   FillGradient,
   FillRangeHSV,
   FillSection,
@@ -62,6 +63,8 @@ struct RenderCommand {
   float floatParam1;
   uint8_t* payload;
   size_t payloadLength;
+  LedColorSegment* segments;
+  size_t segmentCount;
 };
 
 struct StripRenderState {
@@ -141,6 +144,30 @@ void fillSection(LedStripDvc* dvc, int sectionCount, int sectionIdx, CRGB color)
   }
 }
 
+void fillSegments(LedStripDvc* dvc, CRGB baseColor, const LedColorSegment* segments, size_t segmentCount) {
+  fill_solid(dvc->leds, dvc->ledCount, baseColor);
+
+  if (segments == nullptr) {
+    return;
+  }
+
+  for (size_t segmentIdx = 0; segmentIdx < segmentCount; segmentIdx++) {
+    int startIndex = segments[segmentIdx].startIndex;
+    int endIndex = segments[segmentIdx].endIndex;
+
+    if (startIndex < 0) {
+      startIndex = 0;
+    }
+    if (endIndex > dvc->ledCount) {
+      endIndex = dvc->ledCount;
+    }
+
+    for (int i = startIndex; i < endIndex; i++) {
+      dvc->leds[i] = segments[segmentIdx].color;
+    }
+  }
+}
+
 void applyCommandToStrip(const RenderCommand& cmd, int stripIdx, uint32_t now, bool& needsShow) {
   if (!isValidStripIdx(stripIdx)) {
     return;
@@ -156,6 +183,11 @@ void applyCommandToStrip(const RenderCommand& cmd, int stripIdx, uint32_t now, b
     case RenderCommandType::FillSolid:
       resetState(stripIdx);
       fill_solid(dvc->leds, dvc->ledCount, cmd.color1);
+      needsShow = true;
+      break;
+    case RenderCommandType::FillSegments:
+      resetState(stripIdx);
+      fillSegments(dvc, cmd.color1, cmd.segments, cmd.segmentCount);
       needsShow = true;
       break;
     case RenderCommandType::FillGradient:
@@ -302,6 +334,14 @@ bool applyBinaryFrame(const RenderCommand& cmd) {
   });
 
   return true;
+}
+
+void releaseCommandData(const RenderCommand& cmd) {
+  if (cmd.type == RenderCommandType::ApplyBinaryFrame) {
+    delete[] cmd.payload;
+  } else if (cmd.type == RenderCommandType::FillSegments) {
+    delete[] cmd.segments;
+  }
 }
 
 bool processCommand(const RenderCommand& cmd) {
@@ -591,15 +631,11 @@ void renderTask(void* pvParameters) {
     bool needsShow = false;
     if (xQueueReceive(renderQueue, &cmd, pdMS_TO_TICKS(kRenderTickMs)) == pdTRUE) {
       needsShow |= processCommand(cmd);
-      if (cmd.type == RenderCommandType::ApplyBinaryFrame) {
-        delete[] cmd.payload;
-      }
+      releaseCommandData(cmd);
 
       while (xQueueReceive(renderQueue, &cmd, 0) == pdTRUE) {
         needsShow |= processCommand(cmd);
-        if (cmd.type == RenderCommandType::ApplyBinaryFrame) {
-          delete[] cmd.payload;
-        }
+        releaseCommandData(cmd);
       }
     }
 
@@ -617,6 +653,7 @@ void renderTask(void* pvParameters) {
 bool enqueueCommand(const RenderCommand& command) {
   initRenderService();
   if (renderQueue == nullptr) {
+    releaseCommandData(command);
     return false;
   }
 
@@ -625,9 +662,7 @@ bool enqueueCommand(const RenderCommand& command) {
   }
 
   Serial.println("Render queue full, dropping command");
-  if (command.type == RenderCommandType::ApplyBinaryFrame) {
-    delete[] command.payload;
-  }
+  releaseCommandData(command);
   return false;
 }
 
@@ -664,6 +699,20 @@ void requestAbortRender(int stripIdx) {
 void requestFillSolid(int stripIdx, CRGB color) {
   RenderCommand cmd = makeCommand(RenderCommandType::FillSolid, stripIdx);
   cmd.color1 = color;
+  enqueueCommand(cmd);
+}
+
+void requestFillSegments(int stripIdx, CRGB baseColor, const LedColorSegment* segments, size_t segmentCount) {
+  if (segments == nullptr || segmentCount == 0) {
+    requestFillSolid(stripIdx, baseColor);
+    return;
+  }
+
+  RenderCommand cmd = makeCommand(RenderCommandType::FillSegments, stripIdx);
+  cmd.color1 = baseColor;
+  cmd.segmentCount = segmentCount;
+  cmd.segments = new LedColorSegment[segmentCount];
+  memcpy(cmd.segments, segments, segmentCount * sizeof(LedColorSegment));
   enqueueCommand(cmd);
 }
 
