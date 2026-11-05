@@ -197,6 +197,7 @@ namespace Ledqualizer
             dgvDevices.CellValidating += dgvDevices_CellValidating;
             dgvDevices.CellFormatting += dgvDevices_CellFormatting;
             dgvDevices.DataError += dgvDevices_DataError;
+            dgvDevices.SelectionChanged += dgvDevices_SelectionChanged;
 
             ledSceneLookupBindingSource.DataSource = ledSceneOptions;
             laserSceneLookupBindingSource.DataSource = laserSceneOptions;
@@ -2175,6 +2176,61 @@ namespace Ledqualizer
             }
         }
 
+        private void dgvDevices_SelectionChanged(object? sender, EventArgs e)
+        {
+            if (!isLoading)
+            {
+                SelectSceneAssignedToSelectedDevice();
+            }
+        }
+
+        private void SelectSceneAssignedToSelectedDevice()
+        {
+            if (dgvDevices.CurrentRow?.DataBoundItem is not DeviceGridRow row)
+            {
+                return;
+            }
+
+            string sceneId = GetSceneIdForDeviceSelection(row);
+            if (string.IsNullOrWhiteSpace(sceneId) || FindSceneById(sceneId) == null)
+            {
+                return;
+            }
+
+            for (int index = 0; index < dgvScenes.Rows.Count; index++)
+            {
+                if (dgvScenes.Rows[index].DataBoundItem is SceneGridRow sceneRow
+                    && string.Equals(sceneRow.Id, sceneId, StringComparison.Ordinal))
+                {
+                    dgvScenes.ClearSelection();
+                    dgvScenes.Rows[index].Selected = true;
+                    dgvScenes.CurrentCell = dgvScenes.Rows[index].Cells[0];
+                    return;
+                }
+            }
+        }
+
+        private string GetSceneIdForDeviceSelection(DeviceGridRow row)
+        {
+            if (row.Kind == DeviceRowKind.Strip)
+            {
+                return row.AssignedSceneId;
+            }
+
+            string currentPropertyName = dgvDevices.CurrentCell == null
+                ? string.Empty
+                : dgvDevices.Columns[dgvDevices.CurrentCell.ColumnIndex].DataPropertyName;
+
+            return currentPropertyName switch
+            {
+                nameof(DeviceGridRow.AssignedLaserSceneId) => row.AssignedLaserSceneId,
+                nameof(DeviceGridRow.AssignedStrobeSceneId) => row.AssignedStrobeSceneId,
+                _ when !string.IsNullOrWhiteSpace(row.AssignedSceneId) => row.AssignedSceneId,
+                _ when !string.IsNullOrWhiteSpace(row.AssignedLaserSceneId) => row.AssignedLaserSceneId,
+                _ => row.AssignedStrobeSceneId
+            };
+        }
+
         private void dgvDevices_CellBeginEdit(object? sender, DataGridViewCellCancelEventArgs e)
         {
             if (e.RowIndex < 0 || e.ColumnIndex < 0)
@@ -2315,6 +2371,13 @@ namespace Ledqualizer
                     stripRow.Host = row.Host;
                     stripRow.Port = row.Port;
                 }
+            }
+
+            if (propertyName is nameof(DeviceGridRow.AssignedSceneId)
+                or nameof(DeviceGridRow.AssignedLaserSceneId)
+                or nameof(DeviceGridRow.AssignedStrobeSceneId))
+            {
+                SelectSceneAssignedToSelectedDevice();
             }
 
             await ReconcileDeviceRunsAsync();
