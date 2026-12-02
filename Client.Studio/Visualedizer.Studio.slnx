@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Core/Visualedizer.Core.csproj" />
+  <Project Path="Engine/Visualedizer.Engine.csproj" />
+  <Project Path="Infrastructure/Visualedizer.Infrastructure.csproj" />
+  <Project Path="Visualedizer.WinForms.csproj" />
+</Solution>

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:">
+<title>Video preview</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#11141b;color:#e4e9f4;font:13px 'Segoe UI',sans-serif;display:grid;grid-template-rows:auto 1fr;height:100vh}
+header{display:flex;align-items:center;gap:12px;padding:8px 10px;background:#1f2531}
+label{background:#37465e;padding:5px 10px;border-radius:4px;cursor:pointer}
+input{position:absolute;width:1px;height:1px;opacity:0}
+label:focus-within{outline:2px solid #90caff} video{width:100%;height:100%;min-height:0;background:#10131a;object-fit:contain}
+#status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c1cada}
+</style>
+<header><label>Open media<input type="file" accept="video/*,audio/*"></label><span id="status">Choose a local audio or video file</span></header>
+<video controls playsinline></video>
+<script>
+const video = document.querySelector('video');
+const status = document.querySelector('#status');
+let url;
+let context, analyser, wave, spectrum;
+const canvas = document.createElement('canvas');
+canvas.width = 96;
+canvas.height = 1;
+const pixels = canvas.getContext('2d', {willReadFrequently: true});
+function activateAudio() {
+    if (!context) {
+        context = new AudioContext();
+        analyser = context.createAnalyser();
+        analyser.fftSize = 4096;
+        analyser.smoothingTimeConstant = 0;
+        context.createMediaElementSource(video).connect(analyser).connect(context.destination);
+        wave = new Float32Array(analyser.fftSize);
+        spectrum = new Float32Array(analyser.frequencyBinCount);
+    }
+    if (context.state === 'suspended') context.resume().catch(() => {});
+}
+window.addEventListener('pointerdown', activateAudio);
+window.addEventListener('keydown', activateAudio);
+function audioLevels() {
+    if (!analyser || video.paused || video.ended) return [0, 0, 0, 0];
+    analyser.getFloatTimeDomainData(wave);
+    analyser.getFloatFrequencyData(spectrum);
+    const rms = Math.sqrt(wave.reduce((sum, sample) => sum + sample * sample, 0) / wave.length);
+    const band = (low, high) => {
+        let power = 0;
+        const hz = context.sampleRate / analyser.fftSize;
+        for (let i = Math.ceil(low / hz); i < Math.min(spectrum.length, Math.ceil(high / hz)); i++)
+            power += Math.pow(10, spectrum[i] / 10);
+        return Math.min(1, Math.sqrt(power * 2 / 0.3046));
+    };
+    return [Math.min(1, rms), band(40, 250), band(250, 2500), band(2500, 12000)];
+}
+function videoRow() {
+    if (video.readyState < 2 || !video.videoWidth || !pixels) return [];
+    pixels.drawImage(video, 0, Math.floor(video.videoHeight / 2), video.videoWidth, 1, 0, 0, canvas.width, 1);
+    const rgba = pixels.getImageData(0, 0, canvas.width, 1).data;
+    return Array.from(rgba).filter((_, i) => i % 4 !== 3);
+}
+const send = kind => {
+    const hasMedia = kind !== 'loading' && kind !== 'error';
+    chrome.webview.postMessage({
+        kind, position: video.currentTime, duration: Number.isFinite(video.duration) ? video.duration : 0,
+        audio: hasMedia ? audioLevels() : [0, 0, 0, 0], row: hasMedia ? videoRow() : []
+    });
+};
+document.querySelector('input').addEventListener('change', event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(file);
+    status.textContent = file.name;
+    video.src = url;
+    send('loading');
+    event.target.value = '';
+});
+for (const name of ['loadedmetadata','loadeddata','durationchange','seeked','pause','ended','play']) {
+    video.addEventListener(name, () => send(name));
+}
+let lastReport = 0;
+function reportPlayback(now) {
+    if (!video.paused && !video.seeking && now - lastReport >= 50) {
+        lastReport = now;
+        send('position');
+    }
+    requestAnimationFrame(reportPlayback);
+}
+requestAnimationFrame(reportPlayback);
+video.addEventListener('error', () => {
+    status.textContent = 'This media could not be played by WebView2.';
+    send('error');
+});
+chrome.webview.addEventListener('message', ({data}) => {
+    if (data.kind === 'pause') { video.pause(); return; }
+    if (!video.src || !Number.isFinite(video.duration)) return;
+    if (data.kind === 'seek') video.currentTime = Math.max(0, Math.min(data.position, video.duration));
+    if (data.kind === 'toggle') {
+        if (video.paused) video.play().catch(() => { status.textContent = 'Press Play on the video controls.'; });
+        else video.pause();
+    }
+});
+</script>
+</html>

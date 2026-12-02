@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <WindowsSdkPackageVersion>10.0.22621.57</WindowsSdkPackageVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core/**;Engine/**;Infrastructure/**</DefaultItemExcludes>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="Core/Visualedizer.Core.csproj" />
+    <ProjectReference Include="Engine/Visualedizer.Engine.csproj" />
+    <ProjectReference Include="Infrastructure/Visualedizer.Infrastructure.csproj" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <Compile Update="StudioForm.cs" SubType="Form" />
+    <Compile Update="StudioForm.Designer.cs" DependentUpon="StudioForm.cs" />
+    <Content Include="Media/player.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- The WebView2 package adds both desktop adapters. This app uses only WinForms. -->
+  <Target Name="RemoveWebViewWpfReference" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+</Project>
+
+
+
