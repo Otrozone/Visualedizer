@@ -41,16 +41,7 @@ public sealed partial class StudioForm : Form
             using var editor = new DeviceEditor(model.Project, model.DiscoverNewDeviceAsync);
             if (editor.ShowDialog(this) == DialogResult.OK) Edit(() => model.ApplyDevices(editor.Devices));
         };
-        var resetLayoutItem = new ToolStripMenuItem("&Reset Layout");
-        resetLayoutItem.Click += (_, _) => docking?.Reset();
-        var viewMenu = new ToolStripMenuItem("&View");
-        viewMenu.DropDownItems.Add(resetLayoutItem);
-        tools.Items.Insert(tools.Items.IndexOf(configurationMenu), viewMenu);
-
-        Load += (_, _) => docking = new StudioDocking(this, workspaceSplit,
-            (libraryPane, libraryPaneHeading, "Library"), (layerPane, layerPaneHeading, "Layers"),
-            (inspectorPane, inspectorPaneHeading, "Inspector"), (videoPane, videoPaneHeading, "Video Preview"),
-            (outputPane, outputPaneHeading, "LED Output"), (timelinePane, timelinePaneHeading, "Timeline"));
+        Load += (_, _) => WireDocking();
         WireLibraryAndLayers();
         WireTimeline();
         WireInputModes();
@@ -106,6 +97,39 @@ public sealed partial class StudioForm : Form
     {
         base.OnFormClosing(e);
         if (!e.Cancel) docking?.Save();
+    }
+
+    private void WireDocking()
+    {
+        var panes = new (Panel Pane, Label Heading, string Caption)[]
+        {
+            (libraryPane, libraryPaneHeading, "Library"), (layerPane, layerPaneHeading, "Layers"),
+            (inspectorPane, inspectorPaneHeading, "Inspector"), (videoPane, videoPaneHeading, "Video Preview"),
+            (outputPane, outputPaneHeading, "LED Output"), (timelinePane, timelinePaneHeading, "Timeline")
+        };
+        var workspace = new StudioDocking(this, workspaceSplit, panes);
+        docking = workspace;
+
+        var viewMenu = new ToolStripMenuItem("&View");
+        foreach (var (pane, _, caption) in panes)
+        {
+            var id = pane.Name;
+            var item = new ToolStripMenuItem(caption);
+            viewMenu.DropDownOpening += (_, _) =>
+            {
+                item.Text = workspace.GetPaneTitle(id);
+                item.Enabled = workspace.IsPaneAvailable(id);
+                item.Checked = workspace.IsPaneVisible(id);
+            };
+            item.Click += (_, _) => workspace.TogglePane(id);
+            viewMenu.DropDownItems.Add(item);
+        }
+
+        var resetLayoutItem = new ToolStripMenuItem("&Reset Layout");
+        resetLayoutItem.Click += (_, _) => workspace.Reset();
+        viewMenu.DropDownItems.Add(new ToolStripSeparator());
+        viewMenu.DropDownItems.Add(resetLayoutItem);
+        tools.Items.Insert(tools.Items.IndexOf(configurationMenu), viewMenu);
     }
 
     private void WireThemes()

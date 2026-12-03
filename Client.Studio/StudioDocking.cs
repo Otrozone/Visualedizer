@@ -16,11 +16,13 @@ internal sealed class StudioDocking
     private readonly Form owner;
     private readonly Panel workspace = new() { Dock = DockStyle.Fill };
     private readonly Dictionary<string, TabPage> pages = [];
+    private readonly HashSet<string> hiddenPanes = [];
     private readonly List<FloatingWindow> floating = [];
     private readonly System.Windows.Forms.Timer dragTimer = new() { Interval = 16 };
+    private readonly ContextMenuStrip tabMenu = new();
     private DockNode? layout;
     private Control? dockedControl;
-    private bool timelineVisible = true;
+    private bool timelineAvailable = true;
     private bool floatingReady;
     private bool rebuilding;
     private long activationOrder;
@@ -31,6 +33,10 @@ internal sealed class StudioDocking
     {
         this.owner = owner;
         dragTimer.Tick += (_, _) => UpdateDrag(Cursor.Position);
+        tabMenu.Items.Add("&Hide View", null, (_, _) =>
+        {
+            if (tabMenu.Tag is string id) SetPaneVisible(id, false);
+        });
         foreach (var (pane, heading, caption) in panels)
         {
             if (pane.Name == "layerPane") heading.Text = "BOTTOM TO TOP";
@@ -49,6 +55,8 @@ internal sealed class StudioDocking
         owner.Controls.SetChildIndex(workspace, owner.Controls.GetChildIndex(designerLayout));
         var saved = ReadLayout();
         layout = saved is null ? DefaultLayout() : saved.Docked;
+        if (saved?.HiddenPanes is { } hidden)
+            hiddenPanes.UnionWith(hidden.Where(id => id is not null && pages.ContainsKey(id)));
         foreach (var entry in saved?.Floating ?? [])
             CreateFloating(entry.Group!, entry.Bounds);
 
@@ -57,6 +65,7 @@ internal sealed class StudioDocking
         owner.Disposed += (_, _) =>
         {
             dragTimer.Dispose();
+            tabMenu.Dispose();
             dragPreview?.Dispose();
             foreach (var window in floating) window.Dispose();
             foreach (var page in pages.Values) page.Dispose();
@@ -79,15 +88,38 @@ internal sealed class StudioDocking
         }
     }
 
-    public void SetTimelineVisible(bool visible)
+    public string GetPaneTitle(string id) => pages[id].Text;
+
+    public bool IsPaneAvailable(string id) => id != TimelineId || timelineAvailable;
+
+    public bool IsPaneVisible(string id) => IsPaneAvailable(id) && !hiddenPanes.Contains(id);
+
+    public void TogglePane(string id) => SetPaneVisible(id, !IsPaneVisible(id));
+
+    private void SetPaneVisible(string id, bool visible)
     {
-        timelineVisible = visible;
-        UpdateVisibility(dockedControl);
-        foreach (var window in floating) UpdateFloatingVisibility(window);
+        if (!IsPaneAvailable(id)) return;
+        var changed = visible ? hiddenPanes.Remove(id) : hiddenPanes.Add(id);
+        if (!changed) return;
+        UpdatePaneVisibility();
+        var page = pages[id];
+        if (visible && page.Parent is DockTabs tabs)
+        {
+            tabs.Group.ActiveTab = id;
+            tabs.SelectedTab = page;
+        }
+        Save();
+    }
+
+    public void SetTimelineAvailable(bool available)
+    {
+        timelineAvailable = available;
+        UpdatePaneVisibility();
     }
 
     public void Reset()
     {
+        hiddenPanes.Clear();
         layout = DefaultLayout();
         var previousWindows = floating.ToArray();
         floating.Clear();
@@ -119,7 +151,7 @@ internal sealed class StudioDocking
 
         try
         {
-            Registry.SetValue(SettingsKey, LayoutValue, JsonSerializer.Serialize(new DockLayout(layout, positions)));
+            Registry.SetValue(SettingsKey, LayoutValue, JsonSerializer.Serialize(new DockLayout(layout, positions, hiddenPanes.ToArray())));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
         {
@@ -165,7 +197,7 @@ internal sealed class StudioDocking
                 if (group is null) return null;
                 windows.Add(entry with { Group = group });
             }
-            return remaining.Count == 0 ? new DockLayout(docked, windows.ToArray()) : null;
+            return remaining.Count == 0 ? new DockLayout(docked, windows.ToArray(), saved.HiddenPanes) : null;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or SecurityException)
         {
@@ -209,8 +241,7 @@ internal sealed class StudioDocking
                 window.Controls.Add(BuildControl(window.Group));
             }
 
-            UpdateVisibility(dockedControl);
-            foreach (var window in floating) UpdateFloatingVisibility(window);
+            UpdatePaneVisibility();
             // Dispose the old containers only after the existing pages have moved.
             foreach (var control in previous) control.Dispose();
         }
@@ -231,6 +262,12 @@ internal sealed class StudioDocking
         return split;
     }
 
+    private void UpdatePaneVisibility()
+    {
+        UpdateVisibility(dockedControl);
+        foreach (var window in floating) UpdateFloatingVisibility(window);
+    }
+
     private bool UpdateVisibility(Control? control)
     {
         if (control is null) return false;
@@ -245,7 +282,7 @@ internal sealed class StudioDocking
         }
 
         var tabs = (DockTabs)control;
-        tabs.SyncPages(pages, timelineVisible);
+        tabs.SyncPages(pages, IsPaneVisible);
         tabs.Visible = tabs.TabCount > 0;
         return tabs.TabCount > 0;
     }
@@ -263,6 +300,17 @@ internal sealed class StudioDocking
         tabs.MouseUp += (_, e) =>
         {
             if (e.Button == MouseButtons.Left) EndDrag(tabs.PointToScreen(e.Location));
+            else if (e.Button == MouseButtons.Right && drag is null && tabs.HitTab(e.Location) is { } page)
+                ShowTabMenu(page, e.Location);
+        };
+        tabs.KeyDown += (_, e) =>
+        {
+            if (e.KeyData is not (Keys.Apps or (Keys.Shift | Keys.F10)) || drag is not null ||
+                tabs.SelectedTab is not { } page) return;
+
+            var bounds = tabs.GetTabRect(tabs.SelectedIndex);
+            ShowTabMenu(page, new Point(bounds.Left, bounds.Bottom));
+            e.SuppressKeyPress = true;
         };
         tabs.MouseCaptureChanged += (_, _) =>
         {
@@ -275,6 +323,12 @@ internal sealed class StudioDocking
             if (tabs.FindForm() is FloatingWindow window) UpdateCaption(window);
         };
         return tabs;
+
+        void ShowTabMenu(TabPage page, Point location)
+        {
+            tabMenu.Tag = page.Name;
+            tabMenu.Show(tabs, location);
+        }
     }
 
     private void UpdateFloatingVisibility(FloatingWindow window)
@@ -636,9 +690,9 @@ internal sealed class StudioDocking
 
         public bool IsOverTabStrip(Point screenPoint) => PointToClient(screenPoint).Y >= DisplayRectangle.Bottom;
 
-        public void SyncPages(Dictionary<string, TabPage> pages, bool timelineVisible)
+        public void SyncPages(Dictionary<string, TabPage> pages, Func<string, bool> isPaneVisible)
         {
-            var ids = Group.Tabs!.Where(id => timelineVisible || id != TimelineId).ToArray();
+            var ids = Group.Tabs!.Where(isPaneVisible).ToArray();
             if (TabPages.Cast<TabPage>().Select(page => page.Name).SequenceEqual(ids)) return;
 
             Syncing = true;
@@ -726,7 +780,7 @@ internal sealed class StudioDocking
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id,
         Rectangle Bounds,
         DockNode? Group);
-    private sealed record DockLayout(DockNode? Docked, FloatingPane[] Floating);
+    private sealed record DockLayout(DockNode? Docked, FloatingPane[] Floating, string[]? HiddenPanes);
 
     private sealed record DockNode
     {

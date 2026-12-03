@@ -88,7 +88,7 @@ public sealed partial class StudioForm
         else video.BringToFront();
         videoPaneHeading.Text = live ? "LIVE INPUT" : "VIDEO PREVIEW";
         docking?.SetPreviewTitle(live ? "Live Input" : "Video Preview");
-        docking?.SetTimelineVisible(!live);
+        docking?.SetTimelineAvailable(!live);
         status.Text = live ? "Live Input  |  Select a look and enable a capture source." : "Player  |  LED preview follows the playhead.";
         RenderPreview();
     }
