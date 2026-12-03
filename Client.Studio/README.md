@@ -1,28 +1,103 @@
-# Visualedizer Studio WinForms prototype
+# Visualedizer Studio
 
-Open `Visualedizer.Studio.slnx` in Visual Studio 2026 Community with the **.NET desktop development** workload and a compatible .NET SDK. The solution includes the WinForms project and the three shared libraries it references.
+Visualedizer Studio is a Windows desktop client for designing and previewing LED looks, reacting to audio or screen capture, and cueing lighting against local media. The WinForms app works in preview mode without a controller. **Start LEDs** sends the current preview to configured [Visualedizer controllers](../Server/README.md).
 
-In Solution Explorer, right-click **StudioForm.cs → View Designer** (Shift+F7). Edit panes, toolbars, and controls using the design surface and Properties window. The designer displays an empty workspace and a video placeholder. Set **Visualedizer.WinForms** as the startup project in Solution Explorer, then press F5 to load the demo and embedded player.
+## Build and run
 
-Or run from the repository root:
+Use Windows 11 x64 and the .NET 10 SDK. The embedded media player requires the Microsoft Edge WebView2 Runtime. The first restore needs access to the NuGet packages for WebView2 and NAudio WASAPI unless they are already cached.
+
+Run from the repository root in PowerShell:
 
 ```powershell
-dotnet run --project Client.WinForms/Visualedizer.WinForms.csproj -c Release
+dotnet restore Client.Studio/Visualedizer.Studio.slnx
+dotnet build Client.Studio/Visualedizer.Studio.slnx -c Release --no-restore
+dotnet run --project Client.Studio/Visualedizer.WinForms.csproj -c Release --no-build
 ```
 
-The app targets .NET 10 on Windows x64. The video pane uses the Microsoft Edge WebView2 Runtime. It opens local media through the embedded player's **Open media** control. Codec support depends on that runtime and the system.
+For Visual Studio, open [Visualedizer.Studio.slnx](Visualedizer.Studio.slnx) with the **.NET desktop development** workload, set **Visualedizer.WinForms** as the startup project, and press **F5**. To edit the form visually, open **StudioForm.cs → View Designer** (**Shift+F7**). The designer shows the workspace and a video placeholder. The library, preview, and embedded player are populated at runtime.
 
-- Drag the dividers to resize the library, preview panes, layer grid, inspector, and timeline.
-- Select an effect in the library or a row in the layer grid to edit it in the inspector. Use the layer toolbar to add, move, or remove layers. To add a layer using a specific shared effect, select that effect first. To route a new layer to a particular strip, select the strip first.
-- Press **Play / Pause** to try the 60-second demo. Click the ruler to seek. Select a look and use **+ Cue** to insert it at the playhead. Drag marker diamonds to retime cues.
-- In **Player**, open local audio or video. The playhead selects the latest cue at that position, including after a backward seek. Reactive layers can use the media's audio level and the middle row of its video.
-- In **Live Input**, choose a look and enable **Capture audio**, **Capture row**, or both. Audio capture follows the default or selected playback endpoint and displays RMS volume and three spectrum bands. Screen capture uses the selected display. **Y %** moves the row from top to bottom. **From %**, **To %**, and **Reverse** set its horizontal extent and direction.
-- Select **Audio + video input** in the demo library to try the two inputs together. In the shared layer inspector, **Use video row** replaces the layer's color source with the row, and **Audio brightness** selects Volume, Bass, Mid, or Treble. The two settings can work on the same layer.
-- **Configuration → Devices** opens the controller and strip editor. Select a controller to edit its name, host, and ports, or select a strip to edit its name, LED count, enabled state, and base color. Use the strip arrows to change hardware order. **Apply** saves the edits as one undoable change. Removing a strip or controller prompts before removing any layers that target it.
-- **Start LEDs** sends the preview frames to configured controllers. **Stop LEDs** stops the controller output and allows device editing. The demo has no configured hosts.
-- To add a controller, choose **Configuration → Devices → Add**, enter its hostname or IP, and select **Discover**. Studio reads `/get-conf` on the HTTP port and fills in the controller name and strips in hardware order. Choose **Apply** in the device editor to keep the new controller.
-- **Open project** and **Save project** use existing Studio JSON and persist layer input bindings. Timeline cues and live capture selections are session-only. Project undo/redo covers project edits.
+## Try the workspace
 
-The Core, Engine, and Infrastructure projects provide project models, rendering, JSON storage, and device transport.
+On first launch, **Player** opens with a 60-second demo. Press **Play / Pause** to see the look change at the cue markers, or switch to **Live Input** and select a look to preview it immediately. On later launches, Studio attempts to reopen the last project. Hardware output starts only when you choose **Start LEDs**.
 
+Drag the dividers to resize panes. Drag a pane header to stack, split, or float it. **View → Reset Layout** restores the default workspace. Use **Themes** to switch between Light and Dark. Layout and theme preferences are stored per user.
 
+## Build a look
+
+A **look** is an ordered collection of scenes. A **scene** contains layers. Each layer targets one strip and can reference a shared **effect**. Editing the shared effect updates every layer that uses it. Linking a scene into multiple looks also shares its layers across those looks.
+
+1. Choose **+ Look**, then **+ Scene**. Select the look and then the scene in the library, and choose **Link scene**.
+2. Choose **+ Effect** and use the inspector to set its type and parameters. Available types are **Solid**, **Gradient**, **Rainbow**, **Chase**, **Pulse**, **Sparkle**, and **LedStrobe**. The inspector exposes primary and secondary colors, speed, width, reverse, and seed. Their visual roles depend on the effect.
+3. With the scene selected for editing, select the effect and use **+ Layer**. New layers use the selected effect and default to the first strip unless a strip is selected. Use **LED strip** in the layer inspector to route the layer to any project strip.
+4. Use the layer arrows to change the order. The grid reads from bottom to top. Each layer has an enabled state, a zero-based **StartLed**, a **LedCount** of zero to extend to the end of the strip, opacity from 0 to 1, and Normal, Add, Multiply, or Screen blending.
+
+The project format and renderer also support ordered brightness, saturation, and hue filters. Editing those filter parameters currently requires editing the project JSON.
+
+### Manage Library items
+
+Right-click the **Looks**, **Scenes**, or **Effects** group to add an item to that group.
+
+Right-click a look, scene, or effect for **Rename**, **Duplicate**, or **Delete**. With the row selected, **F2** edits its name in place. Press **Enter** to save the name or **Esc** to cancel. **Delete** opens the deletion confirmation.
+
+A copied look shares the original scenes. In Live Input, click its row or press **Enter** to preview it. A copied scene has its own layers, which use the original effects and strips. Delete a linked scene to remove it from every look that uses it. To delete an effect in use, reassign or remove its layers first. Deleting a look hides its timeline cues. Undo restores the look and its cues.
+
+## Player and timeline
+
+In **Player**, use **Open media** inside the video pane to load a local audio or video file. Actual format support depends on its codecs and the WebView2 Runtime. When media is loaded, its playhead drives the timeline and effect timing. The 60-second demo transport is available without a media file.
+
+- Click the ruler to seek. Select a look, position the playhead, then choose **+ Cue** to place a marker.
+- Drag a cue diamond to change its time. Select a diamond and use **Remove cue** to delete it.
+- Studio uses the latest cue at or before the playhead, including after a backward seek. Before the first cue, it uses the project's active look. Effect time starts at the active cue.
+- A layer with **Use video row** enabled gets its colors from the middle row of the video. **Audio brightness** scales the layer by media Volume, Bass, Mid, or Treble.
+
+The player supports local files and manually placed cues. Automatic music analysis, generated cues, and look-ahead rules are outside the current workflow.
+
+## Live audio and screen input
+
+Switch to **Live Input** and select a look. The demo's **Audio + video input** look routes the screen row and audio brightness to separate strips so you can see both at once.
+
+| Control | What it does |
+| --- | --- |
+| **Capture audio** | Captures audio playing through the default or selected Windows playback device using WASAPI loopback. The meters show RMS, Bass, Mid, and Treble. |
+| **Capture row** | Reads a horizontal row of colors from the selected display. **Y %** moves the row vertically. **From %** and **To %** set the horizontal extent, and **Reverse** flips its direction. |
+| **Use video row** | On the selected layer, maps the captured row to the layer's LED range. |
+| **Audio brightness** | On the selected layer, uses Volume, Bass, Mid, or Treble to scale brightness. Choose **None** for constant brightness. |
+
+A layer can use both input bindings. If the meters move but the LEDs do not react in preview, check that the active look includes the scene and that the layer has **Audio brightness** configured. A row-based layer needs video in Player or an enabled screen capture in Live Input to receive colors.
+
+## Connect LED controllers
+
+1. Stop output if it is running, then open **Configuration → Devices → Add**.
+2. Enter the controller's hostname or IP address without a scheme, path, or port. Set the HTTP port (default **80**) and WebSocket port (default **81**), then choose **Discover**. Studio reads `/get-conf` from the HTTP endpoint and adds the strips in the controller's hardware order.
+3. Select a controller to edit its name or endpoint. Select a strip to edit its name, count, enabled state, or base color. Use the arrows to change hardware order only when the project needs to match a different order on the controller. **Apply** commits the device edits as one undoable change in the project. Removing a controller or strip prompts before deleting dependent layers.
+4. Choose **Start LEDs**. Every project controller needs a configured host and at least one LED. The demo includes unconfigured hardware. Studio checks the controller's strip counts before connecting, so the project's order and counts must match the firmware.
+5. Choose **Stop LEDs** before editing devices. Studio tries to send black RGB and the legacy VAUX auxiliary-off message before closing the connection.
+
+Studio sends raw RGB over WebSocket in hardware strip order. Disabled strips keep their full byte length and send black. Each controller has an independent sender that replaces older unsent frames with the latest preview. If discovery succeeds and output fails, check that the WebSocket port is reachable and that the configured counts still match the controller.
+
+Project limits are **32 controllers**, **8 strips per controller**, **16,384 LEDs per strip**, and **65,536 LEDs per controller**. The project frame cap is **1–50 FPS**, with a default of **50 FPS**.
+
+## Projects and persistence
+
+**File → Open project** (**Ctrl+O**) and **File → Save project** (**Ctrl+S**) use Studio JSON. Files save in format version 2, and version 1 projects are upgraded in memory when opened. Device settings, strips, effects, scenes, looks, and layer input bindings are saved. Timeline cues, loaded media, playhead position, and live capture selections are session state. Opening another project clears the timeline cues and stops LED output.
+
+**Edit → Undo** (**Ctrl+Z**) and **Redo** (**Ctrl+Y**) apply to project edits. The project title shows an asterisk when there are unsaved changes.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| The video pane reports that preview is unavailable | Check that the WebView2 Runtime is installed. The demo transport can still preview effects. |
+| A local file opens but cannot play | Try a file encoded with codecs supported by the installed WebView2 Runtime. Studio plays the file as provided. |
+| Live audio meters stay at zero | Select the playback device that is receiving audio, enable **Capture audio**, and play audio through that device. |
+| A look appears black | Verify that it contains the scene, that the layer and target strip are enabled, and that bound audio or video inputs have a signal. |
+| Discovery fails | Check the controller address and HTTP port. If discovery works but LEDs stay dark, check the WebSocket port and compare the project strip counts with the controller. |
+
+## Source layout
+
+| Area | Responsibility |
+| --- | --- |
+| [WinForms app](Visualedizer.WinForms.csproj) | Dockable workspace, library, layer inspector, timeline, media player, and capture controls. |
+| [Core](Core/Visualedizer.Core.csproj) | Project entities, shared references, validation, and device interfaces. |
+| [Engine](Engine/Visualedizer.Engine.csproj) | Effect rendering, layer compositing, input modulation, and per-controller output. |
+| [Infrastructure](Infrastructure/Visualedizer.Infrastructure.csproj) | JSON project storage, HTTP discovery, and the legacy WebSocket adapter. |
