@@ -33,6 +33,7 @@ public sealed partial class StudioForm : Form
         video.BringToFront();
         openProjectItem.Click += async (_, _) => await OpenProject();
         saveProjectItem.Click += async (_, _) => await SaveProject();
+        saveProjectAsItem.Click += async (_, _) => await SaveProject(saveAs: true);
         exitItem.Click += (_, _) => Close();
         undoItem.Click += (_, _) => Edit(model.Undo);
         redoItem.Click += (_, _) => Edit(model.Redo);
@@ -286,7 +287,11 @@ public sealed partial class StudioForm : Form
             ]
         };
         var live = new SceneCollection { Id = Guid.NewGuid(), Name = "Audio + video input", SceneIds = [reactive.Id] };
-        model.LoadPrototype(p with { Name = "Studio demo", Effects = [..effects], Scenes = [warm, spectrum, reactive], Collections = [a, b, live], ActiveCollectionId = a.Id });
+        model.LoadPrototype(p with
+        {
+            Name = "Studio demo", Effects = [..effects], Scenes = [warm, spectrum, reactive],
+            Collections = [a, b, live], ActiveCollectionId = a.Id, LiveInput = defaultLiveInput
+        });
         sceneId = warm.Id;
         liveCollectionId = collectionId = a.Id;
         cues.AddRange([new(0, a.Id), new(12, b.Id), new(32, a.Id)]);
@@ -294,6 +299,7 @@ public sealed partial class StudioForm : Form
 
     private void RefreshStudio(bool rebuildInspector = true)
     {
+        ApplyLiveInputSettings();
         if (sceneId is Guid scene && !model.Project.Scenes.Any(item => item.Id == scene))
         {
             sceneId = null;
@@ -306,8 +312,10 @@ public sealed partial class StudioForm : Form
         RefreshTree();
         RefreshLayers(rebuildInspector);
         UpdateMarkers();
-        Text = $"Visualedizer Studio  ·  {model.Project.Name}{(model.IsDirty ? " *" : "")}";
+        UpdateProjectTitle();
     }
+
+    private void UpdateProjectTitle() => Text = $"Visualedizer Studio  ·  {model.Project.Name}{(model.IsDirty ? " *" : "")}";
     private void RefreshTree(Item? preferred = null)
     {
         var old = preferred ?? library.SelectedNode?.Tag as Item;
@@ -590,7 +598,7 @@ public sealed partial class StudioForm : Form
     private Task<bool> OpenProjectFromPath(string path) =>
         RunStudioAction(async () =>
         {
-            await model.OpenAsync(path);
+            await model.OpenAsync(path, defaultLiveInput);
             cues.Clear();
             timeline.Selected = null;
             sceneId = model.Project.Scenes.FirstOrDefault()?.Id;
@@ -612,16 +620,22 @@ public sealed partial class StudioForm : Form
             AllowCancel = true
         });
 
-        return choice == dontSave || (choice == save && await SaveProject(useExistingPath: true));
+        return choice == dontSave || (choice == save && await SaveProject());
     }
 
-    private async Task<bool> SaveProject(bool useExistingPath = false)
+    private async Task<bool> SaveProject(bool saveAs = false)
     {
         if (busy) return false;
-        var path = useExistingPath ? model.FilePath : null;
+        var path = saveAs ? null : model.FilePath;
         if (path is null)
         {
-            using var picker = new SaveFileDialog { Filter = "Visualedizer project|*.json", DefaultExt = "json", FileName = Path.GetFileName(model.FilePath) ?? "studio-project.json" };
+            using var picker = new SaveFileDialog
+            {
+                Filter = "Visualedizer project|*.json",
+                DefaultExt = "json",
+                InitialDirectory = Path.GetDirectoryName(model.FilePath) ?? "",
+                FileName = Path.GetFileName(model.FilePath) ?? "studio-project.json"
+            };
             if (picker.ShowDialog(this) != DialogResult.OK) return false;
             path = picker.FileName;
         }

@@ -31,7 +31,7 @@ public sealed record Device
 
 public sealed record StudioProject
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
     public required int FormatVersion { get; init; }
     public required string Name { get; init; }
     public required List<Device> Devices { get; init; }
@@ -40,6 +40,7 @@ public sealed record StudioProject
     public List<Scene> Scenes { get; init; } = [];
     public List<SceneCollection> Collections { get; init; } = [];
     public Guid? ActiveCollectionId { get; init; }
+    public LiveInputSettings? LiveInput { get; init; }
 }
 
 public class ProjectValidationException(string message) : Exception(message);
@@ -60,6 +61,13 @@ public static class ProjectValidator
             throw new UnsupportedProjectVersionException(project.FormatVersion);
         Require(!string.IsNullOrWhiteSpace(project.Name), "Project name is required.");
         Require(project.FramesPerSecond is > 0 and <= MaxFramesPerSecond, $"Frame cap must be 1–{MaxFramesPerSecond} FPS.");
+        if (project.LiveInput is { } live)
+        {
+            Require(live.RowPercent is >= 0 and <= 100 && live.StartPercent is >= 0 and <= 100 && live.EndPercent is >= 0 and <= 100,
+                "Live Input screen row percentages must be 0–100.");
+            Require(live.Rms.IsValid() && live.Bass.IsValid() && live.Mid.IsValid() && live.Treble.IsValid(),
+                "Live Input audio ranges must be within 0–100% with at least 0.1% between Low and Max.");
+        }
         Require(project.Devices is { Count: > 0 and <= MaxDevices }, $"A project needs 1–{MaxDevices} devices.");
         var ids = new HashSet<Guid>();
         foreach (var device in project.Devices!)

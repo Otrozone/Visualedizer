@@ -59,7 +59,8 @@ Switch to **Live Input** and select a look. The demo's **Audio + video input** l
 | Control | What it does |
 | --- | --- |
 | **Capture audio** | Captures audio playing through the default or selected Windows playback device using WASAPI loopback. The meters show RMS, Bass, Mid, and Treble. |
-| **Low % / Max %** | Set the measured levels where each band reaches zero and full brightness. **Input %** shows the measured signal, and **Output %** shows the level sent to effects after applying the range. Studio remembers the ranges across projects. |
+| **Use system volume** | Checked by default. Uses standard loopback on the selected playback device. Clear it to capture audio from other apps across all playback devices before Windows applies playback-device volume or mute. |
+| **Low % / Max %** | Set the measured levels where each band reaches zero and full brightness. **Input %** shows the measured signal, and **Output %** shows the level sent to effects after applying the range. Studio saves these ranges with the project. |
 | **Capture row** | Reads a horizontal row of colors from the selected display. **Y %** moves the row vertically. **From %** and **To %** set the horizontal extent, and **Reverse** flips its direction. |
 | **Use video row** | On the selected layer, maps the captured row to the layer's LED range. |
 | **Audio brightness** | On the selected layer, uses Volume (RMS), Bass, Mid, or Treble to scale brightness. Choose **None** for constant brightness. |
@@ -82,7 +83,9 @@ Project limits are **32 controllers**, **8 strips per controller**, **16,384 LED
 
 ## Projects and persistence
 
-**File → Open project** (**Ctrl+O**) and **File → Save project** (**Ctrl+S**) use Studio JSON. Files save in format version 2, and version 1 projects are upgraded in memory when opened. Device settings, strips, effects, scenes, looks, and layer input bindings are saved. Timeline cues, loaded media, playhead position, and live capture selections are session state. Opening another project clears the timeline cues and stops LED output.
+**File → Save** (**Ctrl+S**) updates the current project file or asks for a filename on the first save. **File → Save As** (**Ctrl+Shift+S**) asks for a filename and makes that file the current project. **File → Open project** (**Ctrl+O**) opens a Studio JSON file.
+
+Projects save in format version 3. Studio opens version 1 and 2 files and fills in missing Live Input settings, using your previous audio ranges if available. Projects include device settings, strips, effects, scenes, looks, layer input bindings, and Live Input capture settings. Timeline cues, loaded media, and playhead position belong to the current session. Opening another project clears the timeline cues and stops LED output.
 
 **Edit → Undo** (**Ctrl+Z**) and **Redo** (**Ctrl+Y**) apply to project edits. The project title shows an asterisk when there are unsaved changes.
 

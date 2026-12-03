@@ -26,6 +26,7 @@ partial class StudioForm
     private ToolStripMenuItem fileMenu = null!;
     private ToolStripMenuItem openProjectItem = null!;
     private ToolStripMenuItem saveProjectItem = null!;
+    private ToolStripMenuItem saveProjectAsItem = null!;
     private ToolStripSeparator fileExitSeparator = null!;
     private ToolStripMenuItem exitItem = null!;
     private ToolStripMenuItem editMenu = null!;
@@ -117,6 +118,8 @@ partial class StudioForm
         openProjectItem.Name = "openProjectItem";
         saveProjectItem = new ToolStripMenuItem();
         saveProjectItem.Name = "saveProjectItem";
+        saveProjectAsItem = new ToolStripMenuItem();
+        saveProjectAsItem.Name = "saveProjectAsItem";
         fileExitSeparator = new ToolStripSeparator();
         fileExitSeparator.Name = "fileExitSeparator";
         exitItem = new ToolStripMenuItem();
@@ -259,10 +262,12 @@ partial class StudioForm
         fileMenu.Text = "&File";
         openProjectItem.Text = "&Open project";
         openProjectItem.ShortcutKeys = Keys.Control | Keys.O;
-        saveProjectItem.Text = "&Save project";
+        saveProjectItem.Text = "&Save";
         saveProjectItem.ShortcutKeys = Keys.Control | Keys.S;
+        saveProjectAsItem.Text = "Save &As...";
+        saveProjectAsItem.ShortcutKeys = Keys.Control | Keys.Shift | Keys.S;
         exitItem.Text = "E&xit";
-        fileMenu.DropDownItems.AddRange(new ToolStripItem[] { openProjectItem, saveProjectItem, fileExitSeparator, exitItem });
+        fileMenu.DropDownItems.AddRange(new ToolStripItem[] { openProjectItem, saveProjectItem, saveProjectAsItem, fileExitSeparator, exitItem });
         editMenu.Text = "&Edit";
         undoItem.Text = "&Undo";
         undoItem.ShortcutKeys = Keys.Control | Keys.Z;

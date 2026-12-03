@@ -24,9 +24,9 @@ public sealed class JsonProjectStore : IProjectStore
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("formatVersion", out var version) || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number))
                 throw new ProjectValidationException("Project needs an integer formatVersion.");
-            if (number != 1 && number != StudioProject.CurrentVersion) throw new UnsupportedProjectVersionException(number);
+            if (number is < 1 or > StudioProject.CurrentVersion) throw new UnsupportedProjectVersionException(number);
             var project = DeserializeProject(root) ?? throw new ProjectValidationException("Project cannot be null.");
-            if (number == 1) project = project with { FormatVersion = StudioProject.CurrentVersion };
+            if (number != StudioProject.CurrentVersion) project = project with { FormatVersion = StudioProject.CurrentVersion };
             ProjectValidator.Validate(project);
             return project;
         }

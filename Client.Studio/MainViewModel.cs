@@ -69,9 +69,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         Status = $"{(IsDirty ? "Unsaved changes" : "Saved state")} · {(IsRunning ? "Live output" : "Output stopped")}";
         Notify();
     }
-    public async Task OpenAsync(string path)
+    public Task OpenAsync(string path) => OpenAsync(path, null);
+
+    internal async Task OpenAsync(string path, LiveInputSettings? defaultLiveInput)
     {
         var candidate = await store.LoadAsync(path);
+        if (candidate.LiveInput is null && defaultLiveInput is not null)
+            candidate = candidate with { LiveInput = defaultLiveInput };
         await StopAsync();
         playback.Reset();
         output.Update(candidate);
@@ -86,10 +90,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     }
     public async Task SaveAsync(string path)
     {
-        await store.SaveAsync(path, Project);
+        var saving = Project;
+        await store.SaveAsync(path, saving);
         FilePath = path;
-        IsDirty = false;
-        savedDocument = Document(Project);
+        savedDocument = Document(saving);
+        IsDirty = Document(Project) != savedDocument;
         Status = $"Saved {Path.GetFileName(path)} · {(IsRunning ? "Live output" : "Output stopped")}";
         Notify();
     }

@@ -16,8 +16,8 @@ internal sealed class LiveAudioCapture : IDisposable
 
     private const int FftPower = 12;
     private const int WindowSize = 1 << FftPower;
-    private readonly MMDevice endpoint;
-    private readonly WasapiLoopbackCapture capture;
+    private readonly MMDevice? endpoint;
+    private readonly IWaveIn capture;
     private readonly Complex[] spectrum = new Complex[WindowSize];
     private readonly double[] window = Enumerable.Range(0, WindowSize)
         .Select(i => 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (WindowSize - 1))).ToArray();
@@ -37,14 +37,18 @@ internal sealed class LiveAudioCapture : IDisposable
         }).ToArray();
     }
 
-    public LiveAudioCapture(string? endpointId)
+    public LiveAudioCapture(string? endpointId, bool ignoreSystemVolume)
     {
-        using var devices = new MMDeviceEnumerator();
-        endpoint = endpointId is null
-            ? devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)
-            : devices.GetDevice(endpointId);
-        try { capture = new WasapiLoopbackCapture(endpoint); }
-        catch { endpoint.Dispose(); throw; }
+        if (ignoreSystemVolume) capture = new ProcessLoopbackCapture();
+        else
+        {
+            using var devices = new MMDeviceEnumerator();
+            endpoint = endpointId is null
+                ? devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)
+                : devices.GetDevice(endpointId);
+            try { capture = new WasapiLoopbackCapture(endpoint); }
+            catch { endpoint.Dispose(); throw; }
+        }
         try
         {
             format = capture.WaveFormat;
@@ -56,11 +60,14 @@ internal sealed class LiveAudioCapture : IDisposable
             };
             if (!supported) throw new NotSupportedException($"Unsupported audio mix format: {format}");
             capture.DataAvailable += OnAudio;
-            capture.RecordingStopped += (_, e) => error = e.Exception?.Message ?? "Audio capture stopped.";
+            capture.RecordingStopped += OnRecordingStopped;
             capture.StartRecording();
         }
         catch { Dispose(); throw; }
     }
+
+    private void OnRecordingStopped(object? sender, StoppedEventArgs e) =>
+        error = e.Exception is { } exception ? $"Audio unavailable: {exception.Message}" : "Audio capture stopped.";
 
     public string? Error => error;
     public AudioLevels Levels
@@ -126,7 +133,8 @@ internal sealed class LiveAudioCapture : IDisposable
     public void Dispose()
     {
         capture.DataAvailable -= OnAudio;
+        capture.RecordingStopped -= OnRecordingStopped;
         try { capture.Dispose(); }
-        finally { endpoint.Dispose(); }
+        finally { endpoint?.Dispose(); }
     }
 }

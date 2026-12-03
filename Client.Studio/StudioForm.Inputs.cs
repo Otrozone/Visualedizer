@@ -7,9 +7,12 @@ namespace Visualedizer.WinForms;
 public sealed partial class StudioForm
 {
     private readonly Stopwatch liveClock = new();
+    private readonly LiveInputSettings defaultLiveInput = LiveAudioRangePreferences.ReadDefaults();
+    private LiveInputSettings? appliedLiveInput;
+    private bool applyingLiveInput;
     private Panel livePanel = null!;
     private ComboBox audioDevice = null!, monitorDevice = null!;
-    private CheckBox audioEnabled = null!, screenEnabled = null!, reverseRow = null!;
+    private CheckBox audioEnabled = null!, useSystemVolume = null!, screenEnabled = null!, reverseRow = null!;
     private NumericUpDown rowPercent = null!, startPercent = null!, endPercent = null!;
     private LiveAudioBandControls rmsBand = null!, bassBand = null!, midBand = null!, trebleBand = null!;
     private Label captureStatus = null!;
@@ -32,16 +35,38 @@ public sealed partial class StudioForm
         livePanel = new Panel { Dock = DockStyle.Fill, Visible = false, AutoScroll = true };
         var controls = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6), FlowDirection = FlowDirection.TopDown, WrapContents = false };
         audioEnabled = new CheckBox { Text = "Capture audio", AutoSize = true };
+        useSystemVolume = new CheckBox { Text = "Use system volume", AutoSize = true, Checked = true };
         screenEnabled = new CheckBox { Text = "Capture row", AutoSize = true };
         audioDevice = DeviceList();
         monitorDevice = DeviceList();
-        audioEnabled.CheckedChanged += (_, _) => RestartLiveAudio();
-        audioDevice.SelectedIndexChanged += (_, _) => RestartLiveAudio();
+        audioEnabled.CheckedChanged += (_, _) =>
+        {
+            if (LiveInputChanged()) RestartLiveAudio();
+        };
+        audioDevice.SelectedIndexChanged += (_, _) =>
+        {
+            if (LiveInputChanged() && useSystemVolume.Checked) RestartLiveAudio();
+        };
+        var allPlaybackDevices = Caption("All playback devices");
+        allPlaybackDevices.Visible = false;
+        useSystemVolume.CheckedChanged += (_, _) =>
+        {
+            audioDevice.Visible = useSystemVolume.Checked;
+            allPlaybackDevices.Visible = !useSystemVolume.Checked;
+            if (LiveInputChanged()) RestartLiveAudio();
+        };
         rowPercent = Percent(50);
         startPercent = Percent(0);
         endPercent = Percent(100);
         reverseRow = new CheckBox { Text = "Reverse", AutoSize = true };
-        controls.Controls.Add(Row(audioEnabled, audioDevice));
+        screenEnabled.CheckedChanged += (_, _) => LiveInputChanged();
+        monitorDevice.SelectedIndexChanged += (_, _) => LiveInputChanged();
+        rowPercent.ValueChanged += (_, _) => LiveInputChanged();
+        startPercent.ValueChanged += (_, _) => LiveInputChanged();
+        endPercent.ValueChanged += (_, _) => LiveInputChanged();
+        reverseRow.CheckedChanged += (_, _) => LiveInputChanged();
+        controls.Controls.Add(Row(audioEnabled, audioDevice, allPlaybackDevices));
+        controls.Controls.Add(Row(useSystemVolume));
         controls.Controls.Add(Row(screenEnabled, monitorDevice));
         controls.Controls.Add(Row(Caption("Y %"), rowPercent, Caption("From %"), startPercent, Caption("To %"), endPercent, reverseRow));
         controls.Controls.Add(CreateAudioRangeTable());
@@ -63,37 +88,29 @@ public sealed partial class StudioForm
         table.Controls.Add(Caption("Low %"), 5, 0);
         table.Controls.Add(Caption("Max %"), 6, 0);
 
-        rmsBand = new(table, 1, "RMS");
-        bassBand = new(table, 2, "Bass");
-        midBand = new(table, 3, "Mid");
-        trebleBand = new(table, 4, "Treble");
-        FormClosed += (_, _) =>
-        {
-            rmsBand.Save();
-            bassBand.Save();
-            midBand.Save();
-            trebleBand.Save();
-        };
+        rmsBand = new(table, 1, "RMS", () => LiveInputChanged());
+        bassBand = new(table, 2, "Bass", () => LiveInputChanged());
+        midBand = new(table, 3, "Mid", () => LiveInputChanged());
+        trebleBand = new(table, 4, "Treble", () => LiveInputChanged());
         return table;
     }
 
     private sealed class LiveAudioBandControls
     {
-        private readonly string band;
+        private readonly Action rangeChanged;
         private readonly NumericUpDown low;
         private readonly NumericUpDown max;
         private readonly (ProgressBar Bar, Label Percentage) inputMeter;
         private readonly (ProgressBar Bar, Label Percentage) outputMeter;
-        private LiveAudioRange range;
+        private bool applyingRange;
+        public LiveAudioRange Range { get; private set; } = new(0, 100);
 
-        public LiveAudioBandControls(TableLayoutPanel table, int row, string band)
+        public LiveAudioBandControls(TableLayoutPanel table, int row, string band, Action rangeChanged)
         {
-            this.band = band;
-            range = LiveAudioRangePreferences.Read(band);
-            low = CreateRangeInput($"{band} low percent", range.LowPercent);
-            max = CreateRangeInput($"{band} max percent", range.MaxPercent);
-            low.Maximum = range.MaxPercent - LiveAudioRange.Step;
-            max.Minimum = range.LowPercent + LiveAudioRange.Step;
+            this.rangeChanged = rangeChanged;
+            low = CreateRangeInput($"{band} low percent", Range.LowPercent);
+            max = CreateRangeInput($"{band} max percent", Range.MaxPercent);
+            ApplyRange(Range);
             low.ValueChanged += (_, _) => UpdateRange(low);
             max.ValueChanged += (_, _) => UpdateRange(max);
 
@@ -145,15 +162,37 @@ public sealed partial class StudioForm
 
         private void UpdateRange(NumericUpDown input)
         {
+            if (applyingRange) return;
             decimal rounded = decimal.Round(input.Value, 1, MidpointRounding.AwayFromZero);
             if (rounded != input.Value)
             {
                 input.Value = rounded;
                 return;
             }
-            range = new(low.Value, max.Value);
-            low.Maximum = range.MaxPercent - LiveAudioRange.Step;
-            max.Minimum = range.LowPercent + LiveAudioRange.Step;
+            Range = new(low.Value, max.Value);
+            UpdateBounds();
+            rangeChanged();
+        }
+
+        public void ApplyRange(LiveAudioRange range)
+        {
+            applyingRange = true;
+            try
+            {
+                low.Maximum = 100;
+                max.Minimum = 0;
+                low.Value = range.LowPercent;
+                max.Value = range.MaxPercent;
+                Range = range;
+                UpdateBounds();
+            }
+            finally { applyingRange = false; }
+        }
+
+        private void UpdateBounds()
+        {
+            low.Maximum = Range.MaxPercent - LiveAudioRange.Step;
+            max.Minimum = Range.LowPercent + LiveAudioRange.Step;
         }
 
         public double Sample(double input)
@@ -166,7 +205,7 @@ public sealed partial class StudioForm
         }
 
         public double MapOutput(double input) =>
-            range.Map(double.IsNaN(input) ? 0 : Math.Clamp(input, 0, 1));
+            Range.Map(double.IsNaN(input) ? 0 : Math.Clamp(input, 0, 1));
 
         private static void UpdateLevelMeter((ProgressBar Bar, Label Percentage) meter, double level)
         {
@@ -176,8 +215,6 @@ public sealed partial class StudioForm
             meter.Bar.Invalidate();
             meter.Percentage.Text = (tenths / 10m).ToString("F1");
         }
-
-        public void Save() => LiveAudioRangePreferences.Save(band, range);
     }
 
     private sealed class OutputLevelBar : ProgressBar
@@ -231,8 +268,7 @@ public sealed partial class StudioForm
             demoClock.Stop();
             video.Send("pause");
             liveClock.Restart();
-            RefreshInputs();
-            RestartLiveAudio();
+            ApplyLiveInputSettings(refreshDevices: true);
         }
         else
         {
@@ -250,37 +286,114 @@ public sealed partial class StudioForm
         RenderPreview();
     }
 
-    private void RefreshInputs()
+    private bool LiveInputChanged()
     {
-        var selectedAudio = (audioDevice.SelectedItem as LiveAudioCapture.Endpoint)?.Id;
-        var selectedMonitor = (monitorDevice.SelectedItem as Display)?.Screen.DeviceName;
+        if (applyingLiveInput) return false;
+        var settings = new LiveInputSettings
+        {
+            CaptureAudio = audioEnabled.Checked,
+            UseSystemVolume = useSystemVolume.Checked,
+            PlaybackDeviceId = (audioDevice.SelectedItem as LiveAudioCapture.Endpoint)?.Id,
+            CaptureRow = screenEnabled.Checked,
+            DisplayName = (monitorDevice.SelectedItem as Display)?.Name,
+            RowPercent = (int)rowPercent.Value,
+            StartPercent = (int)startPercent.Value,
+            EndPercent = (int)endPercent.Value,
+            ReverseRow = reverseRow.Checked,
+            Rms = rmsBand.Range,
+            Bass = bassBand.Range,
+            Mid = midBand.Range,
+            Treble = trebleBand.Range
+        };
+        if (settings == appliedLiveInput) return false;
+        model.Edit(project => project with { LiveInput = settings });
+        appliedLiveInput = settings;
+        screenFailure = null;
+        UpdateProjectTitle();
+        return true;
+    }
+
+    private void ApplyLiveInputSettings(bool refreshDevices = false)
+    {
+        var settings = model.Project.LiveInput ?? defaultLiveInput;
+        if (!refreshDevices && settings == appliedLiveInput) return;
+        applyingLiveInput = true;
+        try
+        {
+            RefreshInputDevices(settings);
+            audioEnabled.Checked = settings.CaptureAudio;
+            useSystemVolume.Checked = settings.UseSystemVolume;
+            screenEnabled.Checked = settings.CaptureRow;
+            rowPercent.Value = settings.RowPercent;
+            startPercent.Value = settings.StartPercent;
+            endPercent.Value = settings.EndPercent;
+            reverseRow.Checked = settings.ReverseRow;
+            rmsBand.ApplyRange(settings.Rms);
+            bassBand.ApplyRange(settings.Bass);
+            midBand.ApplyRange(settings.Mid);
+            trebleBand.ApplyRange(settings.Treble);
+            appliedLiveInput = settings;
+            screenFailure = null;
+        }
+        finally { applyingLiveInput = false; }
+        RestartLiveAudio();
+    }
+
+    private void RefreshInputDevices(LiveInputSettings settings)
+    {
         audioDevice.Items.Clear();
         audioDevice.Items.Add("Default playback device");
         try { audioDevice.Items.AddRange(LiveAudioCapture.GetEndpoints()); }
         catch (Exception ex) { captureStatus.Text = ex.Message; }
-        audioDevice.SelectedItem = audioDevice.Items.OfType<LiveAudioCapture.Endpoint>().FirstOrDefault(d => d.Id == selectedAudio);
-        if (audioDevice.SelectedIndex < 0) audioDevice.SelectedIndex = 0;
+        audioDevice.SelectedIndex = 0;
+        if (settings.PlaybackDeviceId is { } audioId)
+        {
+            var endpoint = audioDevice.Items.OfType<LiveAudioCapture.Endpoint>().FirstOrDefault(d => d.Id == audioId);
+            if (endpoint is null)
+            {
+                endpoint = new LiveAudioCapture.Endpoint(audioId, "Unavailable playback device");
+                audioDevice.Items.Add(endpoint);
+            }
+            audioDevice.SelectedItem = endpoint;
+        }
+
+        var screens = Screen.AllScreens;
         monitorDevice.Items.Clear();
-        monitorDevice.Items.AddRange(Screen.AllScreens.Select(screen => new Display(screen)).ToArray());
-        monitorDevice.SelectedItem = monitorDevice.Items.OfType<Display>().FirstOrDefault(d => d.Screen.DeviceName == selectedMonitor);
-        if (monitorDevice.SelectedIndex < 0 && monitorDevice.Items.Count > 0) monitorDevice.SelectedIndex = 0;
+        monitorDevice.Items.Add(new Display(null, Screen.PrimaryScreen));
+        monitorDevice.Items.AddRange(screens.Select(screen => new Display(screen.DeviceName, screen)).ToArray());
+        monitorDevice.SelectedIndex = 0;
+        if (settings.DisplayName is { } displayName)
+        {
+            var display = monitorDevice.Items.OfType<Display>().FirstOrDefault(d => d.Name == displayName);
+            if (display is null)
+            {
+                display = new Display(displayName, null);
+                monitorDevice.Items.Add(display);
+            }
+            monitorDevice.SelectedItem = display;
+        }
     }
 
-    private sealed record Display(Screen Screen)
+    private sealed record Display(string? Name, Screen? Screen)
     {
-        public override string ToString() => $"{Screen.DeviceName}  {Screen.Bounds.Width} × {Screen.Bounds.Height}";
+        public override string ToString() =>
+            Name is null ? "Default display" :
+            Screen is null ? $"{Name} (unavailable)" :
+            $"{Name}  {Screen.Bounds.Width} × {Screen.Bounds.Height}";
     }
 
     private void RestartLiveAudio()
     {
         DisposeAudio();
-        if (!liveMode.Checked || !audioEnabled.Checked || audioDevice.SelectedIndex < 0) return;
-        try { audioCapture = new LiveAudioCapture((audioDevice.SelectedItem as LiveAudioCapture.Endpoint)?.Id); }
+        if (!liveMode.Checked || !audioEnabled.Checked) return;
+        bool useVolume = useSystemVolume.Checked;
+        if (useVolume && audioDevice.SelectedIndex < 0) return;
+        try { audioCapture = new LiveAudioCapture((audioDevice.SelectedItem as LiveAudioCapture.Endpoint)?.Id, ignoreSystemVolume: !useVolume); }
         catch (Exception ex) { audioError = $"Audio unavailable: {ex.Message}"; }
     }
 
     private string? audioError;
-    private string? screenError;
+    private string? screenFailure;
 
     private void SampleLiveInput()
     {
@@ -291,21 +404,26 @@ public sealed partial class StudioForm
         }
         var audio = audioCapture?.Levels ?? default;
         RgbColor[] row = [];
-        if (screenEnabled.Checked && monitorDevice.SelectedItem is Display display)
+        string? screenError = null;
+        if (screenEnabled.Checked)
         {
             if (startPercent.Value > endPercent.Value) screenError = "From % must be at most To %.";
+            else if ((monitorDevice.SelectedItem as Display)?.Screen is not { } screen)
+                screenError = "Selected display is unavailable.";
             else
             {
-                try
+                if (screenFailure is null)
                 {
-                    row = screenCapture.Read(display.Screen, (int)rowPercent.Value, (int)startPercent.Value, (int)endPercent.Value, reverseRow.Checked);
-                    screenError = null;
+                    try
+                    {
+                        row = screenCapture.Read(screen, (int)rowPercent.Value, (int)startPercent.Value, (int)endPercent.Value, reverseRow.Checked);
+                    }
+                    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or System.Runtime.InteropServices.ExternalException or ArgumentException)
+                    {
+                        screenFailure = $"Screen unavailable: {ex.Message}";
+                    }
                 }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or System.Runtime.InteropServices.ExternalException or ArgumentException)
-                {
-                    screenError = $"Screen unavailable: {ex.Message}";
-                    screenEnabled.Checked = false;
-                }
+                screenError = screenFailure;
             }
         }
         liveInput = new(new AudioLevels(rmsBand.Sample(audio.Volume), bassBand.Sample(audio.Bass),
@@ -335,6 +453,6 @@ public sealed partial class StudioForm
         DisposeAudio();
         screenCapture.Dispose();
         liveInput = default;
-        screenError = null;
+        screenFailure = null;
     }
 }
