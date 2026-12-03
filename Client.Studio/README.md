@@ -27,7 +27,7 @@ Drag the dividers to resize panes. Drag a pane header to stack, split, or float 
 A **look** is an ordered collection of scenes. A **scene** contains layers. Each layer targets one strip and can reference a shared **effect**. Editing the shared effect updates every layer that uses it. Linking a scene into multiple looks also shares its layers across those looks.
 
 1. Choose **+ Look**, then **+ Scene**. Select the look and then the scene in the library, and choose **Link scene**.
-2. Choose **+ Effect** and use the inspector to set its type and parameters. Available types are **Solid**, **Gradient**, **Rainbow**, **Chase**, **Pulse**, **Sparkle**, and **LedStrobe**. The inspector exposes primary and secondary colors, speed, width, reverse, and seed. Their visual roles depend on the effect.
+2. Choose **+ Effect** and edit it in the **Effect** panel. Choose **Solid**, **Gradient**, **Rainbow**, **Chase**, **Pulse**, **Sparkle**, or **LED strobe** to see its preview and controls. The **Inspector** shows all effect properties, and edits stay in sync between both panels. You can also select a layer to edit its shared effect while viewing the layer properties in the Inspector. Use **View → Effect** if the panel is hidden.
 3. With the scene selected for editing, select the effect and use **+ Layer**. New layers use the selected effect and default to the first strip unless a strip is selected. Use **LED strip** in the layer inspector to route the layer to any project strip.
 4. Use the layer arrows to change the order. The grid reads from bottom to top. Each layer has an enabled state, a zero-based **StartLed**, a **LedCount** of zero to extend to the end of the strip, opacity from 0 to 1, and Normal, Add, Multiply, or Screen blending.
 

@@ -10,6 +10,7 @@ public sealed partial class StudioForm : Form
     private MainViewModel model = null!;
     private VideoPreview video = null!;
     private StudioDocking? docking;
+    private EffectEditor effectEditor = null!;
     private readonly List<Cue> cues = [];
     private readonly Stopwatch demoClock = new();
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 50 };
@@ -26,6 +27,7 @@ public sealed partial class StudioForm : Form
         if (System.ComponentModel.LicenseManager.UsageMode == System.ComponentModel.LicenseUsageMode.Designtime) return;
 
         model = new MainViewModel(renderedFrames: () => Volatile.Read(ref frames));
+        effectEditor = new EffectEditor();
         video = new VideoPreview { Dock = DockStyle.Fill };
         videoHost.Controls.Add(video);
         video.BringToFront();
@@ -101,10 +103,11 @@ public sealed partial class StudioForm : Form
 
     private void WireDocking()
     {
-        var panes = new (Panel Pane, Label Heading, string Caption)[]
+        var panes = new (Panel Pane, Label? Heading, string Caption)[]
         {
             (libraryPane, libraryPaneHeading, "Library"), (layerPane, layerPaneHeading, "Layers"),
-            (inspectorPane, inspectorPaneHeading, "Inspector"), (videoPane, videoPaneHeading, "Video Preview"),
+            (effectEditor, null, "Effect"), (inspectorPane, inspectorPaneHeading, "Inspector"),
+            (videoPane, videoPaneHeading, "Video Preview"),
             (outputPane, outputPaneHeading, "LED Output"), (timelinePane, timelinePaneHeading, "Timeline")
         };
         var workspace = new StudioDocking(this, workspaceSplit, panes);
@@ -215,7 +218,12 @@ public sealed partial class StudioForm : Form
             layerId = (Guid)layers.SelectedRows[0].Tag!;
             InspectLayer();
         };
+        layers.CellClick += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && inspector.SelectedObject is EffectInspector) InspectLayer();
+        };
         inspector.PropertyValueChanged += (_, _) => RefreshStudio(rebuildInspector: false);
+        effectEditor.EffectChanged += (id, edit) => Edit(() => model.EditEffect(id, edit));
     }
 
     private void WireTimeline()
@@ -326,7 +334,11 @@ public sealed partial class StudioForm : Form
     }
     private void SelectLibrary(bool activateLiveLook = true)
     {
-        if (library.SelectedNode?.Tag is not Item item) return;
+        if (library.SelectedNode?.Tag is not Item item)
+        {
+            InspectLayer();
+            return;
+        }
         if (item.Kind == "Scene")
         {
             sceneId = item.Id;
@@ -369,7 +381,11 @@ public sealed partial class StudioForm : Form
             layerId = selected?.Tag as Guid?;
         }
         finally { updating = false; }
-        if (!rebuildInspector) return;
+        if (!rebuildInspector)
+        {
+            ShowEffectInEditor();
+            return;
+        }
         if (inspector.SelectedObject is not LayerInspector && library.SelectedNode?.Tag is Item { Kind: "Effect" } item)
             InspectEffect(item.Id);
         else
@@ -382,11 +398,30 @@ public sealed partial class StudioForm : Form
         inspector.SelectedObject = layer is null || selectedScene is null ? null
             : new LayerInspector(layer, strips ?? StripChoice.FromDevices(model.Project.Devices),
                 edit => model.EditLayer(selectedScene.Value, layer.Id, edit));
+        ShowEffectInEditor();
     }
     private void InspectEffect(Guid id)
     {
         var effect = model.Project.Effects.FirstOrDefault(e => e.Id == id);
-        inspector.SelectedObject = effect is null ? null : new EffectInspector(effect, edit => model.EditEffect(id, edit));
+        if (effect is not null && inspector.SelectedObject is EffectInspector selected && selected.Id == id)
+        {
+            selected.Update(effect);
+            inspector.Refresh();
+        }
+        else
+            inspector.SelectedObject = effect is null ? null : new EffectInspector(effect, edit => model.EditEffect(id, edit));
+        ShowEffectInEditor();
+    }
+
+    private void ShowEffectInEditor()
+    {
+        Guid? id = inspector.SelectedObject switch
+        {
+            EffectInspector effect => effect.Id,
+            LayerInspector layer => layer.Current.EffectId,
+            _ => null
+        };
+        effectEditor.ShowEffect(model.Project.Effects.FirstOrDefault(effect => effect.Id == id));
     }
     private void ChangeLayers(Func<List<EffectLayer>, List<EffectLayer>> update)
     {
@@ -597,6 +632,7 @@ public sealed partial class StudioForm : Form
     {
         busy = true;
         Enabled = false;
+        effectEditor.Enabled = false;
         try
         {
             await action();
@@ -608,7 +644,13 @@ public sealed partial class StudioForm : Form
             status.Text = ex.Message;
             return false;
         }
-        finally { Enabled = true; busy = false; UpdateOutputButton(); }
+        finally
+        {
+            effectEditor.Enabled = true;
+            Enabled = true;
+            busy = false;
+            UpdateOutputButton();
+        }
     }
 }
 

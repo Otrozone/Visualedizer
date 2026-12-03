@@ -39,7 +39,7 @@ public sealed partial class StudioForm
             if (e.Button == MouseButtons.Right)
                 ShowMenu(node, e.Location);
             else if (e.Button == MouseButtons.Left && node == library.SelectedNode)
-                ActivateSelectedLibraryLook(node);
+                ActivateSelectedLibraryItem(node);
         };
         library.KeyDown += (_, e) =>
         {
@@ -54,7 +54,7 @@ public sealed partial class StudioForm
                 BeginLibraryRename(node, node);
             else if (e.KeyData == Keys.Delete)
                 DeleteLibraryItem(node);
-            else if (e.KeyData != Keys.Enter || !ActivateSelectedLibraryLook(node))
+            else if (e.KeyData != Keys.Enter || !ActivateSelectedLibraryItem(node))
                 return;
             e.SuppressKeyPress = true;
         };
@@ -88,18 +88,29 @@ public sealed partial class StudioForm
         {
             case "Look": liveCollectionId = collectionId = model.AddCollection(); break;
             case "Scene": sceneId = model.AddScene(); break;
-            case "Effect": RefreshTree(new("Effect", model.AddEffect())); break;
+            case "Effect":
+                RefreshTree(new("Effect", model.AddEffect()));
+                SelectLibrary();
+                break;
         }
     });
 
     private static bool IsManageable(TreeNode? node) => node?.Tag is Item { Kind: "Look" or "Scene" or "Effect" };
 
-    private bool ActivateSelectedLibraryLook(TreeNode node)
+    private bool ActivateSelectedLibraryItem(TreeNode node)
     {
-        if (busy || !liveMode.Checked || node.Tag is not Item { Kind: "Look" } item || liveCollectionId == item.Id)
-            return false;
-        SelectLibrary();
-        return true;
+        if (busy || node.Tag is not Item item) return false;
+        if (item.Kind == "Effect")
+        {
+            if (inspector.SelectedObject is not EffectInspector) InspectEffect(item.Id);
+            return true;
+        }
+        if (item.Kind == "Look" && liveMode.Checked && liveCollectionId != item.Id)
+        {
+            SelectLibrary();
+            return true;
+        }
+        return false;
     }
 
     private void BeginLibraryRename(TreeNode node, TreeNode? previousSelection)

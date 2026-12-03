@@ -12,6 +12,8 @@ internal sealed class StudioDocking
     private const string LayoutValue = "DockLayout";
     private const string TimelineId = "timelinePane";
     private const string VideoId = "videoPane";
+    private const string InspectorId = "inspectorPane";
+    public const string EffectId = "effectPane";
 
     private readonly Form owner;
     private readonly Panel workspace = new() { Dock = DockStyle.Fill };
@@ -29,7 +31,7 @@ internal sealed class StudioDocking
     private Drag? drag;
     private DockPreview? dragPreview;
 
-    public StudioDocking(Form owner, SplitContainer designerLayout, params (Panel Pane, Label Heading, string Caption)[] panels)
+    public StudioDocking(Form owner, SplitContainer designerLayout, params (Panel Pane, Label? Heading, string Caption)[] panels)
     {
         this.owner = owner;
         dragTimer.Tick += (_, _) => UpdateDrag(Cursor.Position);
@@ -39,8 +41,8 @@ internal sealed class StudioDocking
         });
         foreach (var (pane, heading, caption) in panels)
         {
-            if (pane.Name == "layerPane") heading.Text = "BOTTOM TO TOP";
-            else heading.Hide();
+            if (pane.Name == "layerPane" && heading is not null) heading.Text = "BOTTOM TO TOP";
+            else heading?.Hide();
             var page = new TabPage(caption)
             {
                 Name = pane.Name,
@@ -168,13 +170,16 @@ internal sealed class StudioDocking
             if (saved?.Floating is null) return null;
 
             var remaining = pages.Keys.ToHashSet();
+            DockNode? inspectorGroup = null;
             DockNode? ReadGroup(DockNode node)
             {
                 var ids = node.Tabs ?? (node.Id is { } id ? [id] : []);
                 if (node.First is not null || node.Second is not null || ids.Length == 0 ||
                     !ids.All(remaining.Remove) || (node.ActiveTab is not null && !ids.Contains(node.ActiveTab)))
                     return null;
-                return Group(ids, node.ActiveTab);
+                var group = Group(ids, node.ActiveTab);
+                if (ids.Contains(InspectorId)) inspectorGroup = group;
+                return group;
             }
 
             DockNode? ReadNode(DockNode node, int depth)
@@ -197,6 +202,15 @@ internal sealed class StudioDocking
                 if (group is null) return null;
                 windows.Add(entry with { Group = group });
             }
+            // Older layouts get an Effect tab beside the Inspector, including when it is floating.
+            if (remaining.SetEquals([EffectId]) && inspectorGroup is { Tabs: { } tabs })
+            {
+                var extended = Group([.. tabs, EffectId], inspectorGroup.ActiveTab);
+                docked = ReplaceGroup(docked, inspectorGroup, extended);
+                int index = windows.FindIndex(window => ReferenceEquals(window.Group, inspectorGroup));
+                if (index >= 0) windows[index] = windows[index] with { Group = extended };
+                remaining.Remove(EffectId);
+            }
             return remaining.Count == 0 ? new DockLayout(docked, windows.ToArray(), saved.HiddenPanes) : null;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or SecurityException)
@@ -208,7 +222,8 @@ internal sealed class StudioDocking
     private static DockNode DefaultLayout()
     {
         var previews = Split(Leaf("videoPane"), Leaf("outputPane"), DockStyle.Right, 0.44);
-        var editing = Split(Leaf("layerPane"), Leaf("inspectorPane"), DockStyle.Right, 0.57);
+        var properties = Split(Leaf(EffectId), Leaf(InspectorId), DockStyle.Right, 0.52);
+        var editing = Split(Leaf("layerPane"), properties, DockStyle.Right, 0.43);
         var content = Split(previews, editing, DockStyle.Bottom, 0.36);
         var upper = Split(Leaf("libraryPane"), content, DockStyle.Right, 0.19);
         return Split(upper, Leaf(TimelineId), DockStyle.Bottom, 0.70);

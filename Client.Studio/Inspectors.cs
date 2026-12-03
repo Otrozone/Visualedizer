@@ -97,6 +97,8 @@ internal sealed class StripChoiceConverter : TypeConverter
 internal sealed class EffectInspector(EffectDefinition effect, Action<Func<EffectDefinition, EffectDefinition>> edit)
 {
     private EffectDefinition current = effect;
+    internal Guid Id => current.Id;
+    internal void Update(EffectDefinition value) => current = value;
     [Category("Effect")] public string Name { get => current.Name; set => Change(e => e with { Name = value }); }
     [Category("Effect")] public EffectKind Kind { get => current.Kind; set => Change(e => e with { Kind = value }); }
     [Category("Color")] public Color Primary { get => ToColor(current.Color); set => Change(e => e with { Color = ToRgb(value) }); }
