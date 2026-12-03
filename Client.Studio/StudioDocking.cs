@@ -41,8 +41,7 @@ internal sealed class StudioDocking
         });
         foreach (var (pane, heading, caption) in panels)
         {
-            if (pane.Name == "layerPane" && heading is not null) heading.Text = "BOTTOM TO TOP";
-            else heading?.Hide();
+            heading?.Hide();
             var page = new TabPage(caption)
             {
                 Name = pane.Name,

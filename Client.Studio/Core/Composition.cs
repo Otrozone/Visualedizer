@@ -1,8 +1,13 @@
+using System.Text.Json.Serialization;
+
 namespace Visualedizer.Core;
 
 public enum BlendMode { Normal, Add, Multiply, Screen }
-public enum EffectKind { Solid, Gradient, Rainbow, Chase, Pulse, Sparkle, LedStrobe }
+public enum EffectKind { Solid, Gradient, Rainbow, Chase, Pulse, Sparkle, LedStrobe, AudioLevel }
 public enum AudioResponse { None, Volume, Bass, Mid, Treble }
+public enum AudioSignal { Rms, Bass, Mid, Treble }
+public enum AudioLevelDirection { StartToEnd, EndToStart, MidToOut }
+public enum AudioLevelFillStyle { Solid, Gradient, Rainbow }
 
 public sealed record EffectDefinition
 {
@@ -15,6 +20,14 @@ public sealed record EffectDefinition
     public double Width { get; init; } = 0.2;
     public bool Reverse { get; init; }
     public int Seed { get; init; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public AudioSignal AudioLevelSource { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public AudioLevelDirection AudioLevelDirection { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public AudioLevelFillStyle AudioLevelFillStyle { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public RgbColor AudioLevelBackground { get; init; }
 }
 
 // Filters transform incoming pixels in list order; neutral values are defaults.
@@ -77,6 +90,8 @@ internal static class CompositionValidator
             Require(effect is not null, "An effect cannot be null.");
             Identity(effect!.Id, effect.Name); effects.Add(effect.Id);
             Require(Enum.IsDefined(effect.Kind), "Effect type is invalid.");
+            Require(Enum.IsDefined(effect.AudioLevelSource) && Enum.IsDefined(effect.AudioLevelDirection) &&
+                Enum.IsDefined(effect.AudioLevelFillStyle), "Audio Level settings are invalid.");
             Require(double.IsFinite(effect.Speed) && effect.Speed is >= 0 and <= 20, "Effect speed must be 0–20 cycles per second.");
             Require(double.IsFinite(effect.Width) && effect.Width is >= 0.01 and <= 1, "Effect width/duty must be 0.01–1.");
         }

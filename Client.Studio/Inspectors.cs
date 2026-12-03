@@ -4,12 +4,25 @@ using Visualedizer.Core;
 
 namespace Visualedizer.WinForms;
 
-internal sealed class LayerInspector(EffectLayer layer, StripChoice[] strips, Action<Func<EffectLayer, EffectLayer>> edit)
+internal sealed class LayerInspector(EffectLayer layer, StripChoice[] strips, IReadOnlyList<EffectDefinition> effects,
+    Action<Func<EffectLayer, EffectLayer>> edit)
 {
     internal EffectLayer Current { get; private set; } = layer;
     internal StripChoice[] Strips { get; } = strips;
+    internal EffectChoice[] Effects { get; } = EffectChoice.FromEffects(effects);
     [Category("Layer")] public string Name { get => Current.Name; set => Change(l => l with { Name = value }); }
     [Category("Layer")] public bool Enabled { get => Current.Enabled; set => Change(l => l with { Enabled = value }); }
+    [Category("Layer"), Description("The shared effect assigned to this layer."), TypeConverter(typeof(EffectChoiceConverter))]
+    public EffectChoice Effect
+    {
+        get => Effects.Single(effect => effect.Id == Current.EffectId);
+        set
+        {
+            if (value.Id != Current.EffectId)
+                Change(l => l with { EffectId = value.Id, ColorOverride = value.Id is null ? null : l.ColorOverride });
+        }
+    }
+
     [Category("Layer"), DisplayName("LED strip"), Description("The device and LED strip this layer controls."), TypeConverter(typeof(StripChoiceConverter))]
     public StripChoice Strip
     {
@@ -94,6 +107,54 @@ internal sealed class StripChoiceConverter : TypeConverter
             : base.ConvertTo(context, culture, value, destinationType);
 }
 
+internal sealed record EffectChoice(Guid? Id, string Label)
+{
+    internal static EffectChoice[] FromEffects(IReadOnlyList<EffectDefinition> effects)
+    {
+        const string none = "None";
+        var choices = new List<EffectChoice> { new(null, none) };
+        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { none };
+        foreach (var effect in effects)
+        {
+            var label = effect.Name;
+            for (int suffix = 2; !labels.Add(label); suffix++)
+                label = $"{effect.Name} ({suffix})";
+            choices.Add(new(effect.Id, label));
+        }
+
+        return choices.ToArray();
+    }
+}
+
+internal sealed class EffectChoiceConverter : TypeConverter
+{
+    public override bool GetStandardValuesSupported(ITypeDescriptorContext? context) => context?.Instance is LayerInspector;
+
+    public override bool GetStandardValuesExclusive(ITypeDescriptorContext? context) => true;
+
+    public override StandardValuesCollection GetStandardValues(ITypeDescriptorContext? context) =>
+        new(context?.Instance is LayerInspector inspector ? inspector.Effects : Array.Empty<EffectChoice>());
+
+    public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType) =>
+        sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);
+
+    public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value)
+    {
+        if (value is string label && context?.Instance is LayerInspector inspector)
+        {
+            var effect = inspector.Effects.FirstOrDefault(effect => effect.Label == label);
+            if (effect is not null) return effect;
+        }
+
+        return base.ConvertFrom(context, culture, value);
+    }
+
+    public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType) =>
+        destinationType == typeof(string) && value is EffectChoice effect
+            ? effect.Label
+            : base.ConvertTo(context, culture, value, destinationType);
+}
+
 internal sealed class EffectInspector(EffectDefinition effect, Action<Func<EffectDefinition, EffectDefinition>> edit)
 {
     private EffectDefinition current = effect;
@@ -107,6 +168,14 @@ internal sealed class EffectInspector(EffectDefinition effect, Action<Func<Effec
     [Category("Animation")] public double Width { get => current.Width; set => Change(e => e with { Width = value }); }
     [Category("Animation")] public bool Reverse { get => current.Reverse; set => Change(e => e with { Reverse = value }); }
     [Category("Animation")] public int Seed { get => current.Seed; set => Change(e => e with { Seed = value }); }
+    [Category("Audio Level"), DisplayName("Audio source")]
+    public AudioSignal AudioLevelSource { get => current.AudioLevelSource; set => Change(e => e with { AudioLevelSource = value }); }
+    [Category("Audio Level"), DisplayName("Fill direction")]
+    public AudioLevelDirection AudioLevelDirection { get => current.AudioLevelDirection; set => Change(e => e with { AudioLevelDirection = value }); }
+    [Category("Audio Level"), DisplayName("Fill style")]
+    public AudioLevelFillStyle AudioLevelFillStyle { get => current.AudioLevelFillStyle; set => Change(e => e with { AudioLevelFillStyle = value }); }
+    [Category("Audio Level"), DisplayName("Background")]
+    public Color AudioLevelBackground { get => ToColor(current.AudioLevelBackground); set => Change(e => e with { AudioLevelBackground = ToRgb(value) }); }
     private static Color ToColor(RgbColor c) => Color.FromArgb(c.R, c.G, c.B);
     private static RgbColor ToRgb(Color c) => new(c.R, c.G, c.B);
     private void Change(Func<EffectDefinition, EffectDefinition> update)

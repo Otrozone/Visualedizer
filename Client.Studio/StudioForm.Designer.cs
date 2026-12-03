@@ -51,7 +51,6 @@ partial class StudioForm
     private Panel libraryPane = null!;
     private Label libraryPaneHeading = null!;
     private Panel layerPane = null!;
-    private Label layerPaneHeading = null!;
     private Panel inspectorPane = null!;
     private Label inspectorPaneHeading = null!;
     private Panel videoPane = null!;
@@ -168,8 +167,6 @@ partial class StudioForm
         libraryPaneHeading.Name = "libraryPaneHeading";
         layerPane = new Panel();
         layerPane.Name = "layerPane";
-        layerPaneHeading = new Label();
-        layerPaneHeading.Name = "layerPaneHeading";
         inspectorPane = new Panel();
         inspectorPane.Name = "inspectorPane";
         inspectorPaneHeading = new Label();
@@ -257,7 +254,6 @@ partial class StudioForm
         tools.GripStyle = ToolStripGripStyle.Hidden;
         tools.Padding = new Padding(6, 2, 6, 2);
         playerMode.Text = "Player";
-        playerMode.Checked = true;
         liveMode.Text = "Live Input";
         ledOutput.Text = "Start LEDs";
         fileMenu.Text = "&File";
@@ -276,7 +272,7 @@ partial class StudioForm
         configurationMenu.Text = "&Configuration";
         devicesItem.Text = "&Devices";
         configurationMenu.DropDownItems.Add(devicesItem);
-        tools.Items.AddRange(new ToolStripItem[] { playerMode, liveMode, modeSeparator, ledOutput, outputSeparator, fileMenu, editMenu, configurationMenu });
+        tools.Items.AddRange(new ToolStripItem[] { ledOutput, outputSeparator, liveMode, playerMode, modeSeparator, fileMenu, editMenu, configurationMenu });
         libraryTools.GripStyle = ToolStripGripStyle.Hidden;
         libraryTools.Padding = new Padding(6, 2, 6, 2);
         addEffectItem.Text = "+ Effect";
@@ -308,14 +304,8 @@ partial class StudioForm
         libraryPane.Controls.Add(libraryTools);
         libraryPane.Controls.Add(libraryPaneHeading);
         layerPane.Dock = DockStyle.Fill;
-        layerPaneHeading.Text = "LAYERS  ·  BOTTOM TO TOP";
-        layerPaneHeading.Dock = DockStyle.Top;
-        layerPaneHeading.Height = 26;
-        layerPaneHeading.Padding = new Padding(8, 0, 0, 0);
-        layerPaneHeading.TextAlign = ContentAlignment.MiddleLeft;
         layerPane.Controls.Add(layers);
         layerPane.Controls.Add(layerTools);
-        layerPane.Controls.Add(layerPaneHeading);
         inspectorPane.Dock = DockStyle.Fill;
         inspectorPaneHeading.Text = "INSPECTOR";
         inspectorPaneHeading.Dock = DockStyle.Top;

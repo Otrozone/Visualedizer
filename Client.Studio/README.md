@@ -18,7 +18,7 @@ For Visual Studio, open [Visualedizer.Studio.slnx](Visualedizer.Studio.slnx) wit
 
 ## Try the workspace
 
-On first launch, **Player** opens with a 60-second demo. Press **Play / Pause** to see the look change at the cue markers, or switch to **Live Input** and select a look to preview it immediately. On later launches, Studio attempts to reopen the last project. Hardware output starts only when you choose **Start LEDs**.
+Studio opens in **Live Input**. Select a look to preview it immediately. On first launch, switch to **Player** and press **Play / Pause** to see the look change at the cue markers in the 60-second demo. On later launches, Studio attempts to reopen the last project. Hardware output starts only when you choose **Start LEDs**.
 
 Drag the dividers to resize panes. Drag a pane header to stack, split, or float it. **View → Reset Layout** restores the default workspace. Use **Themes** to switch between Light and Dark. Layout and theme preferences are stored per user.
 
@@ -27,9 +27,9 @@ Drag the dividers to resize panes. Drag a pane header to stack, split, or float 
 A **look** is an ordered collection of scenes. A **scene** contains layers. Each layer targets one strip and can reference a shared **effect**. Editing the shared effect updates every layer that uses it. Linking a scene into multiple looks also shares its layers across those looks.
 
 1. Choose **+ Look**, then **+ Scene**. Select the look and then the scene in the library, and choose **Link scene**.
-2. Choose **+ Effect** and edit it in the **Effect** panel. Choose **Solid**, **Gradient**, **Rainbow**, **Chase**, **Pulse**, **Sparkle**, or **LED strobe** to see its preview and controls. The **Inspector** shows all effect properties, and edits stay in sync between both panels. You can also select a layer to edit its shared effect while viewing the layer properties in the Inspector. Use **View → Effect** if the panel is hidden.
+2. Choose **+ Effect** and edit it in the **Effect** panel. Choose **Solid**, **Gradient**, **Rainbow**, **Chase**, **Pulse**, **Sparkle**, **LED strobe**, or **Audio Level** to see its preview and controls. The **Inspector** shows all effect properties, and edits stay in sync between both panels. You can also select a layer to edit its shared effect while viewing the layer properties in the Inspector. Use **View → Effect** if the panel is hidden.
 3. With the scene selected for editing, select the effect and use **+ Layer**. New layers use the selected effect and default to the first strip unless a strip is selected. Use **LED strip** in the layer inspector to route the layer to any project strip.
-4. Use the layer arrows to change the order. The grid reads from bottom to top. Each layer has an enabled state, a zero-based **StartLed**, a **LedCount** of zero to extend to the end of the strip, opacity from 0 to 1, and Normal, Add, Multiply, or Screen blending.
+4. Use the layer arrows to change the order. Studio draws the top row over the rows below it. Each layer has an enabled state, a zero-based **StartLed**, a **LedCount** of zero to extend to the end of the strip, opacity from 0 to 1, and Normal, Add, Multiply, or Screen blending.
 
 The project format and renderer also support ordered brightness, saturation, and hue filters. Editing those filter parameters currently requires editing the project JSON.
 
@@ -64,7 +64,9 @@ Switch to **Live Input** and select a look. The demo's **Audio + video input** l
 | **Use video row** | On the selected layer, maps the captured row to the layer's LED range. |
 | **Audio brightness** | On the selected layer, uses Volume (RMS), Bass, Mid, or Treble to scale brightness. Choose **None** for constant brightness. |
 
-A layer can use both input bindings. If the meters move but the LEDs do not react in preview, check that the active look includes the scene and that the layer has **Audio brightness** configured. A row-based layer needs video in Player or an enabled screen capture in Live Input to receive colors.
+The **Audio Level** effect fills the layer's LED range using the selected RMS, Bass, Mid, or Treble **Output %**. Choose a fill direction, a solid, gradient, or rainbow foreground, and a background color. The same **Low % / Max %** settings also control this effect when it uses media audio in Player.
+
+If the meters move but the LEDs do not react in preview, check that the active look includes the scene and that the layer uses **Audio Level** or has **Audio brightness** configured. A row-based layer needs video in Player or an enabled screen capture in Live Input to receive colors.
 
 ## Connect LED controllers
 

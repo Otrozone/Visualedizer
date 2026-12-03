@@ -15,7 +15,7 @@ public sealed partial class StudioForm
     private Label captureStatus = null!;
     private LiveAudioCapture? audioCapture;
     private readonly ScreenRowCapture screenCapture = new();
-    private ReactiveInput playerInput;
+    private ReactiveInput rawPlayerInput;
     private ReactiveInput liveInput;
 
     private void WireInputModes()
@@ -159,11 +159,14 @@ public sealed partial class StudioForm
         public double Sample(double input)
         {
             double level = double.IsNaN(input) ? 0 : Math.Clamp(input, 0, 1);
-            double output = range.Map(level);
+            double output = MapOutput(level);
             UpdateLevelMeter(inputMeter, level);
             UpdateLevelMeter(outputMeter, output);
             return output;
         }
+
+        public double MapOutput(double input) =>
+            range.Map(double.IsNaN(input) ? 0 : Math.Clamp(input, 0, 1));
 
         private static void UpdateLevelMeter((ProgressBar Bar, Label Percentage) meter, double level)
         {
@@ -308,6 +311,17 @@ public sealed partial class StudioForm
         liveInput = new(new AudioLevels(rmsBand.Sample(audio.Volume), bassBand.Sample(audio.Bass),
             midBand.Sample(audio.Mid), trebleBand.Sample(audio.Treble)), row);
         captureStatus.Text = screenError ?? audioError ?? (row.Length > 0 ? $"Screen row sampled  |  {row.Length} colors" : "");
+    }
+
+    private ReactiveInput GetPlayerRenderInput()
+    {
+        var raw = rawPlayerInput.Audio;
+        return rawPlayerInput with
+        {
+            Audio = new(rmsBand.MapOutput(raw.Volume), bassBand.MapOutput(raw.Bass),
+                midBand.MapOutput(raw.Mid), trebleBand.MapOutput(raw.Treble)),
+            LayerBrightnessAudio = raw
+        };
     }
 
     private void DisposeAudio()

@@ -43,16 +43,19 @@ public sealed partial class StudioForm : Form
             using var editor = new DeviceEditor(model.Project, model.DiscoverNewDeviceAsync);
             if (editor.ShowDialog(this) == DialogResult.OK) Edit(() => model.ApplyDevices(editor.Devices));
         };
-        Load += (_, _) => WireDocking();
+        Load += (_, _) =>
+        {
+            WireDocking();
+            SetLiveMode(true);
+        };
         WireLibraryAndLayers();
         WireTimeline();
         WireInputModes();
         WireThemes();
         SeedDemo();
         RefreshStudio();
-        status.Text = "Preview only  |  Select a look, then add a cue at the playhead.";
         video.TransportChanged += MediaChanged;
-        video.InputChanged += input => playerInput = input;
+        video.InputChanged += input => rawPlayerInput = input;
         output.Paint += PaintOutput;
         timer.Tick += (_, _) => Tick();
         Shown += async (_, _) =>
@@ -105,7 +108,7 @@ public sealed partial class StudioForm : Form
     {
         var panes = new (Panel Pane, Label? Heading, string Caption)[]
         {
-            (libraryPane, libraryPaneHeading, "Library"), (layerPane, layerPaneHeading, "Layers"),
+            (libraryPane, libraryPaneHeading, "Library"), (layerPane, null, "Layers"),
             (effectEditor, null, "Effect"), (inspectorPane, inspectorPaneHeading, "Inspector"),
             (videoPane, videoPaneHeading, "Video Preview"),
             (outputPane, outputPaneHeading, "LED Output"), (timelinePane, timelinePaneHeading, "Timeline")
@@ -137,6 +140,7 @@ public sealed partial class StudioForm : Form
 
     private void WireThemes()
     {
+        tools.Renderer = new MainMenuRenderer(ledOutput, () => model.IsRunning);
         var themesMenu = new ToolStripMenuItem("&Themes");
         var lightItem = new ToolStripMenuItem("&Light");
         var darkItem = new ToolStripMenuItem("&Dark");
@@ -396,7 +400,7 @@ public sealed partial class StudioForm : Form
         var layer = model.Project.Scenes.FirstOrDefault(s => s.Id == sceneId)?.Layers.FirstOrDefault(l => l.Id == layerId);
         var selectedScene = sceneId;
         inspector.SelectedObject = layer is null || selectedScene is null ? null
-            : new LayerInspector(layer, strips ?? StripChoice.FromDevices(model.Project.Devices),
+            : new LayerInspector(layer, strips ?? StripChoice.FromDevices(model.Project.Devices), model.Project.Effects,
                 edit => model.EditLayer(selectedScene.Value, layer.Id, edit));
         ShowEffectInEditor();
     }
@@ -436,7 +440,7 @@ public sealed partial class StudioForm : Form
         var strip = library.SelectedNode?.Tag is Item { Kind: "Strip" } target
             ? model.Project.Devices.SelectMany(d => d.Strips).Single(s => s.Id == target.Id) : model.Project.Devices[0].Strips[0];
         var layer = new EffectLayer { Id = Guid.NewGuid(), Name = effect.Name, StripId = strip.Id, EffectId = effect.Id };
-        ChangeLayers(list => [.. list, layer]);
+        ChangeLayers(list => [layer, .. list]);
         layerId = layer.Id;
     }
     private void MoveLayer(int offset) => ChangeLayers(list =>
@@ -475,17 +479,19 @@ public sealed partial class StudioForm : Form
     private void RenderPreview()
     {
         var project = model.Project;
+        var input = liveMode.Checked ? liveInput : GetPlayerRenderInput();
+        effectEditor.SetAudioLevels(input.Audio);
         if (liveMode.Checked)
         {
             var look = project.Collections.Any(c => c.Id == liveCollectionId) ? liveCollectionId : project.ActiveCollectionId;
-            Volatile.Write(ref frames, SceneRenderer.Render(project with { ActiveCollectionId = look }, liveClock.Elapsed, liveInput));
+            Volatile.Write(ref frames, SceneRenderer.Render(project with { ActiveCollectionId = look }, liveClock.Elapsed, input));
             time.Text = $"LIVE  {Timeline.FormatTime(liveClock.Elapsed.TotalSeconds)}";
             output.Invalidate();
             return;
         }
         var current = timeline.Markers.LastOrDefault(m => m.Cue.Time <= position).Cue;
         Volatile.Write(ref frames, SceneRenderer.Render(project with { ActiveCollectionId = current?.CollectionId ?? project.ActiveCollectionId },
-            TimeSpan.FromSeconds(Math.Max(0, position - (current?.Time ?? 0))), playerInput));
+            TimeSpan.FromSeconds(Math.Max(0, position - (current?.Time ?? 0))), input));
         timeline.Duration = duration;
         timeline.Position = position;
         timeline.Invalidate();
@@ -518,7 +524,7 @@ public sealed partial class StudioForm : Form
     {
         if (kind is "loading" or "error")
         {
-            playerInput = default;
+            rawPlayerInput = default;
             demoClock.Reset();
             mediaLoaded = false;
             position = 0;

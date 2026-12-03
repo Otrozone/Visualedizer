@@ -3,7 +3,10 @@ using Visualedizer.Core;
 namespace Visualedizer.Engine;
 
 public readonly record struct LinearRgb(double R, double G, double B);
-public readonly record struct EffectSampleContext(double Cycles, int PixelIndex, int PixelCount);
+public readonly record struct EffectSampleContext(double Cycles, int PixelIndex, int PixelCount)
+{
+    public double AudioLevel { get; init; }
+}
 
 public interface IEffectRenderer
 {
@@ -15,8 +18,9 @@ public sealed class BasicEffectRenderer : IEffectRenderer
 {
     public LinearRgb Sample(EffectDefinition effect, RgbColor primary, EffectSampleContext context)
     {
-        var a = new LinearRgb(primary.R / 255d, primary.G / 255d, primary.B / 255d);
-        var b = new LinearRgb(effect.SecondaryColor.R / 255d, effect.SecondaryColor.G / 255d, effect.SecondaryColor.B / 255d);
+        var a = ToLinear(primary);
+        var b = ToLinear(effect.SecondaryColor);
+        if (effect.Kind == EffectKind.AudioLevel) return SampleAudioLevel(effect, a, b, context);
         var t = context.Cycles;
         var phase = Fraction(t);
         var index = effect.Reverse ? context.PixelCount - 1 - context.PixelIndex : context.PixelIndex;
@@ -33,6 +37,36 @@ public sealed class BasicEffectRenderer : IEffectRenderer
             _ => throw new ProjectValidationException("Unsupported effect type.")
         };
     }
+    private static LinearRgb SampleAudioLevel(EffectDefinition effect, LinearRgb primary, LinearRgb secondary,
+        EffectSampleContext context)
+    {
+        int count = context.PixelCount;
+        int index = context.PixelIndex;
+        int stepCount = count;
+        int step = index;
+        switch (effect.AudioLevelDirection)
+        {
+            case AudioLevelDirection.EndToStart:
+                step = count - 1 - index;
+                break;
+            case AudioLevelDirection.MidToOut:
+                stepCount = (count + 1) / 2;
+                step = Math.Max((count - 1) / 2 - index, index - count / 2);
+                break;
+        }
+
+        double litSteps = Math.Round(Math.Clamp(context.AudioLevel, 0, 1) * stepCount, MidpointRounding.AwayFromZero);
+        if (!(step < litSteps)) return ToLinear(effect.AudioLevelBackground);
+
+        return effect.AudioLevelFillStyle switch
+        {
+            AudioLevelFillStyle.Gradient => Mix(primary, secondary, (double)step / Math.Max(1, stepCount - 1)),
+            AudioLevelFillStyle.Rainbow => Rainbow((double)step / Math.Max(1, stepCount)),
+            _ => primary
+        };
+    }
+
+    private static LinearRgb ToLinear(RgbColor color) => new(color.R / 255d, color.G / 255d, color.B / 255d);
     private static double Fraction(double value) => value - Math.Floor(value);
     private static LinearRgb Mix(LinearRgb a, LinearRgb b, double t) => new(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t);
     private static LinearRgb Rainbow(double phase)

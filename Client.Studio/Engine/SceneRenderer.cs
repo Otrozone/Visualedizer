@@ -21,7 +21,8 @@ public static class SceneRenderer
         var effects = project.Effects.ToDictionary(e => e.Id);
         var scenes = project.Scenes.ToDictionary(s => s.Id);
         var collection = project.Collections.Single(c => c.Id == project.ActiveCollectionId);
-        var layers = collection.SceneIds.SelectMany(id => scenes[id].Layers).Where(l => l.Enabled).ToLookup(l => l.StripId);
+        // The first row in each scene is the top layer and composites last within that scene.
+        var layers = collection.SceneIds.SelectMany(id => scenes[id].Layers.AsEnumerable().Reverse()).Where(l => l.Enabled).ToLookup(l => l.StripId);
         return project.Devices.Select(device =>
         {
             var bytes = new byte[device.Strips.Sum(s => s.LedCount) * 3];
@@ -39,12 +40,16 @@ public static class SceneRenderer
                         var effect = layer.EffectId is Guid sourceId ? effects[sourceId] : null;
                         var length = Math.Max(0, end - layer.StartLed);
                         var phase = cycles(layer.Id);
-                        var brightness = input.Audio.Get(layer.AudioResponse);
+                        var brightness = (input.LayerBrightnessAudio ?? input.Audio).Get(layer.AudioResponse);
+                        var audioLevel = effect is { Kind: EffectKind.AudioLevel }
+                            ? input.Audio.Get(effect.AudioLevelSource)
+                            : 0;
                         var row = input.VideoRow.Span;
                         for (var i = layer.StartLed; i < end; i++)
                         {
                             var lower = pixels[i];
-                            var sample = effect is null ? default : effectRenderer.Sample(effect, color, new(phase, i - layer.StartLed, length));
+                            var sample = effect is null ? default : effectRenderer.Sample(effect, color,
+                                new(phase, i - layer.StartLed, length) { AudioLevel = audioLevel });
                             var source = effect is null ? lower : (sample.R, sample.G, sample.B);
                             if (layer.UseVideoRow)
                             {

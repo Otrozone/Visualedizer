@@ -4,6 +4,49 @@ using Microsoft.Win32;
 
 namespace Visualedizer.WinForms;
 
+internal sealed class MainMenuRenderer(ToolStripButton ledOutput, Func<bool> isOutputRunning) : ToolStripSystemRenderer
+{
+    private static readonly Color OutputStoppedBackground = Color.FromArgb(149, 37, 45);
+    private static readonly Color OutputRunningBackground = Color.FromArgb(25, 97, 66);
+    private static readonly Color ModeBackground = Color.FromArgb(78, 78, 78);
+
+    protected override void OnRenderButtonBackground(ToolStripItemRenderEventArgs e)
+    {
+        if (SystemInformation.HighContrast || e.Item is not ToolStripButton button || !button.Enabled)
+        {
+            base.OnRenderButtonBackground(e);
+            return;
+        }
+
+        var bounds = new Rectangle(Point.Empty, button.Size);
+        var backgroundColor = button == ledOutput
+            ? (isOutputRunning() ? OutputRunningBackground : OutputStoppedBackground)
+            : ModeBackground;
+        using var background = new SolidBrush(backgroundColor);
+        e.Graphics.FillRectangle(background, bounds);
+
+        if (button.Pressed || button.Selected)
+        {
+            using var overlay = new SolidBrush(button.Pressed ? Color.FromArgb(48, Color.Black) : Color.FromArgb(32, Color.White));
+            e.Graphics.FillRectangle(overlay, bounds);
+        }
+
+        if (button.Checked)
+        {
+            bounds.Inflate(-2, -2);
+            e.Graphics.DrawRectangle(Pens.White, bounds);
+        }
+    }
+
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    {
+        if (!SystemInformation.HighContrast && e.Item is ToolStripButton { Enabled: true })
+            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, Color.White, e.TextFormat);
+        else
+            base.OnRenderItemText(e);
+    }
+}
+
 internal static class StudioTheme
 {
     private const string SettingsKey = @"HKEY_CURRENT_USER\Software\Visualedizer\Studio";
