@@ -24,8 +24,8 @@ public sealed class Timeline : Control
     public Timeline()
     {
         DoubleBuffered = true;
-        BackColor = Color.FromArgb(25, 30, 40);
-        ForeColor = Color.FromArgb(195, 207, 225);
+        BackColor = SystemColors.Window;
+        ForeColor = SystemColors.WindowText;
         AccessibleName = "Cue timeline";
         SetStyle(ControlStyles.ResizeRedraw, true);
     }
@@ -36,9 +36,10 @@ public sealed class Timeline : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        using var grid = new Pen(Color.FromArgb(57, 68, 87));
-        using var cyan = new SolidBrush(Color.FromArgb(111, 223, 215));
-        using var playhead = new Pen(Color.FromArgb(116, 188, 255), 2);
+        using var grid = new Pen(SystemColors.ControlDark);
+        using var marker = new SolidBrush(Application.IsDarkModeEnabled ? Color.MediumTurquoise : Color.Teal);
+        using var selected = new Pen(ForeColor);
+        using var playhead = new Pen(SystemColors.Highlight, 2);
         var g = e.Graphics;
         g.DrawLine(grid, 0, 29, Width, 29);
         g.DrawLine(grid, 0, 74, Width, 74);
@@ -59,8 +60,8 @@ public sealed class Timeline : Control
             var x = X(ReferenceEquals(cue, dragging) ? dragTime : cue.Time);
             if (x > Width) continue;
             var diamond = new Point[] { new(x, 35), new(x + 6, 42), new(x, 49), new(x - 6, 42) };
-            g.FillPolygon(cyan, diamond);
-            if (ReferenceEquals(cue, Selected)) g.DrawPolygon(Pens.White, diamond);
+            g.FillPolygon(marker, diamond);
+            if (ReferenceEquals(cue, Selected)) g.DrawPolygon(selected, diamond);
             TextRenderer.DrawText(g, name, Font, new Rectangle(x + 8, 39, Math.Max(0, Math.Min(105, Width - x - 8)), 25), ForeColor,
                 TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }

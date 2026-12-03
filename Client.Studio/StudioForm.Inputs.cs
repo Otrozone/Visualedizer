@@ -29,7 +29,7 @@ public sealed partial class StudioForm
         playerMode.Click += (_, _) => SetLiveMode(false);
         liveMode.Click += (_, _) => SetLiveMode(true);
 
-        livePanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(237, 241, 247), Visible = false, AutoScroll = true };
+        livePanel = new Panel { Dock = DockStyle.Fill, Visible = false, AutoScroll = true };
         var controls = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6), FlowDirection = FlowDirection.TopDown, WrapContents = false };
         audioEnabled = new CheckBox { Text = "Capture audio", AutoSize = true };
         screenEnabled = new CheckBox { Text = "Capture row", AutoSize = true };
@@ -87,7 +87,7 @@ public sealed partial class StudioForm
         if (live) livePanel.BringToFront();
         else video.BringToFront();
         videoPaneHeading.Text = live ? "LIVE INPUT" : "VIDEO PREVIEW";
-        docking?.SetPreviewTitle(videoPaneHeading.Text);
+        docking?.SetPreviewTitle(live ? "Live Input" : "Video Preview");
         docking?.SetTimelineVisible(!live);
         status.Text = live ? "Live Input  |  Select a look and enable a capture source." : "Player  |  LED preview follows the playhead.";
         RenderPreview();

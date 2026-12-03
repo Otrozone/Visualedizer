@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Visualedizer.Core;
@@ -9,18 +10,39 @@ namespace Visualedizer.WinForms;
 internal sealed class VideoPreview : UserControl
 {
     private const string Page = "https://studio-preview.example/player.html";
-    private readonly WebView2 player = new() { Dock = DockStyle.Fill };
-    private readonly Label status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Text = "Starting video preview…", ForeColor = Color.White };
+    private readonly WebView2 player = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = SystemColors.Window };
+    private readonly Label status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Text = "Starting video preview…" };
     public event Action<string, double, double>? TransportChanged;
     public event Action<ReactiveInput>? InputChanged;
 
     public VideoPreview()
     {
-        BackColor = Color.FromArgb(16, 19, 26);
+        BackColor = SystemColors.Window;
+        ForeColor = SystemColors.WindowText;
         Controls.Add(status);
         Controls.Add(player);
         status.BringToFront();
     }
+
+    public void ApplyTheme()
+    {
+        try
+        {
+            player.DefaultBackgroundColor = Color.FromArgb(SystemColors.Window.ToArgb());
+            if (player.CoreWebView2 is { } core)
+            {
+                core.Profile.PreferredColorScheme = Application.IsDarkModeEnabled
+                    ? CoreWebView2PreferredColorScheme.Dark
+                    : CoreWebView2PreferredColorScheme.Light;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
+        Invalidate(true);
+    }
+
     public async Task InitializeAsync()
     {
         try
@@ -31,6 +53,7 @@ internal sealed class VideoPreview : UserControl
             await player.EnsureCoreWebView2Async(environment);
             if (IsDisposed) return;
             var core = player.CoreWebView2;
+            ApplyTheme();
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreDefaultContextMenusEnabled = false;

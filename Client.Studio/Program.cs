@@ -6,6 +6,7 @@ internal static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
+        Application.SetColorMode(StudioTheme.Read());
         Application.Run(new StudioForm());
     }
 }

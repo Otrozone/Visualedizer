@@ -13,7 +13,7 @@ public sealed partial class StudioForm : Form
     private readonly List<Cue> cues = [];
     private readonly Stopwatch demoClock = new();
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 50 };
-    private Guid? sceneId, layerId, collectionId;
+    private Guid? sceneId, layerId, collectionId, liveCollectionId;
     private double position, demoStart, duration = 60;
     private bool mediaLoaded, updating, busy;
     private bool closing, closePending;
@@ -48,12 +48,13 @@ public sealed partial class StudioForm : Form
         tools.Items.Insert(tools.Items.IndexOf(configurationMenu), viewMenu);
 
         Load += (_, _) => docking = new StudioDocking(this, workspaceSplit,
-            (libraryPane, libraryPaneHeading), (layerPane, layerPaneHeading),
-            (inspectorPane, inspectorPaneHeading), (videoPane, videoPaneHeading),
-            (outputPane, outputPaneHeading), (timelinePane, timelinePaneHeading));
+            (libraryPane, libraryPaneHeading, "Library"), (layerPane, layerPaneHeading, "Layers"),
+            (inspectorPane, inspectorPaneHeading, "Inspector"), (videoPane, videoPaneHeading, "Video Preview"),
+            (outputPane, outputPaneHeading, "LED Output"), (timelinePane, timelinePaneHeading, "Timeline"));
         WireLibraryAndLayers();
         WireTimeline();
         WireInputModes();
+        WireThemes();
         SeedDemo();
         RefreshStudio();
         status.Text = "Preview only  |  Select a look, then add a cue at the playhead.";
@@ -107,13 +108,78 @@ public sealed partial class StudioForm : Form
         if (!e.Cancel) docking?.Save();
     }
 
+    private void WireThemes()
+    {
+        var themesMenu = new ToolStripMenuItem("&Themes");
+        var lightItem = new ToolStripMenuItem("&Light");
+        var darkItem = new ToolStripMenuItem("&Dark");
+        themesMenu.DropDownItems.AddRange(lightItem, darkItem);
+        configurationMenu.DropDownItems.Add(themesMenu);
+        UpdateSelection();
+        ApplyLayerGridColors();
+        lightItem.Click += (_, _) => SelectTheme(SystemColorMode.Classic);
+        darkItem.Click += (_, _) => SelectTheme(SystemColorMode.Dark);
+
+        void SelectTheme(SystemColorMode mode)
+        {
+            if (mode == Application.ColorMode) return;
+
+            themesMenu.Enabled = false;
+            try
+            {
+                Application.SetColorMode(mode);
+                if (IsDisposed) return;
+                ApplyLayerGridColors();
+                library.BackColor = Color.FromArgb(SystemColors.Window.ToArgb());
+                library.ForeColor = Color.FromArgb(SystemColors.WindowText.ToArgb());
+                video.ApplyTheme();
+                StudioTheme.RefreshNativeControls(this);
+                docking?.RefreshTheme();
+                Invalidate(true);
+                UpdateSelection();
+
+                if (!StudioTheme.Remember(mode))
+                    status.Text = "The theme is active, but the preference could not be saved.";
+            }
+            finally
+            {
+                if (!IsDisposed) themesMenu.Enabled = true;
+            }
+        }
+
+        void UpdateSelection()
+        {
+            lightItem.Checked = Application.ColorMode == SystemColorMode.Classic;
+            darkItem.Checked = Application.ColorMode == SystemColorMode.Dark;
+        }
+    }
+
+    private void ApplyLayerGridColors()
+    {
+        var cell = Color.FromArgb(SystemColors.Window.ToArgb());
+        var text = Color.FromArgb(SystemColors.WindowText.ToArgb());
+        var header = Color.FromArgb(SystemColors.Control.ToArgb());
+        var headerText = Color.FromArgb(SystemColors.ControlText.ToArgb());
+
+        layers.EnableHeadersVisualStyles = false;
+        layers.BackgroundColor = cell;
+        layers.GridColor = Color.FromArgb(SystemColors.ControlDark.ToArgb());
+        layers.DefaultCellStyle.BackColor = cell;
+        layers.DefaultCellStyle.ForeColor = text;
+        layers.DefaultCellStyle.SelectionBackColor = Color.FromArgb(SystemColors.Highlight.ToArgb());
+        layers.DefaultCellStyle.SelectionForeColor = Color.FromArgb(SystemColors.HighlightText.ToArgb());
+        layers.ColumnHeadersDefaultCellStyle.BackColor = header;
+        layers.ColumnHeadersDefaultCellStyle.ForeColor = headerText;
+        layers.ColumnHeadersDefaultCellStyle.SelectionBackColor = header;
+        layers.ColumnHeadersDefaultCellStyle.SelectionForeColor = headerText;
+        layers.Invalidate();
+    }
+
     private void WireLibraryAndLayers()
     {
-        addEffectItem.Click += (_, _) => Edit(() => { var id = model.AddEffect(); RefreshTree(new("Effect", id)); });
-        addSceneItem.Click += (_, _) => Edit(() => sceneId = model.AddScene());
-        addLookItem.Click += (_, _) => Edit(() => collectionId = model.AddCollection());
         linkSceneItem.Click += (_, _) => Edit(LinkScene);
         library.AfterSelect += (_, _) => { if (!updating) SelectLibrary(); };
+        WireLibraryManagement();
 
         addLayerItem.Click += (_, _) => Edit(AddLayer);
         moveUpItem.Click += (_, _) => Edit(() => MoveLayer(-1));
@@ -186,12 +252,21 @@ public sealed partial class StudioForm : Form
         var live = new SceneCollection { Id = Guid.NewGuid(), Name = "Audio + video input", SceneIds = [reactive.Id] };
         model.LoadPrototype(p with { Name = "Studio demo", Effects = [..effects], Scenes = [warm, spectrum, reactive], Collections = [a, b, live], ActiveCollectionId = a.Id });
         sceneId = warm.Id;
-        collectionId = a.Id;
+        liveCollectionId = collectionId = a.Id;
         cues.AddRange([new(0, a.Id), new(12, b.Id), new(32, a.Id)]);
     }
 
     private void RefreshStudio(bool rebuildInspector = true)
     {
+        if (sceneId is Guid scene && !model.Project.Scenes.Any(item => item.Id == scene))
+        {
+            sceneId = null;
+            layerId = null;
+        }
+        if (collectionId is Guid look && !model.Project.Collections.Any(item => item.Id == look))
+            collectionId = null;
+        if (liveCollectionId is Guid liveLook && !model.Project.Collections.Any(item => item.Id == liveLook))
+            liveCollectionId = null;
         RefreshTree();
         RefreshLayers(rebuildInspector);
         UpdateMarkers();
@@ -215,6 +290,7 @@ public sealed partial class StudioForm : Form
         void Populate(string label, string kind, IEnumerable<(Guid Id, string Name)> entries)
         {
             var group = library.Nodes.Add(label);
+            group.Tag = kind;
             foreach (var (id, name) in entries)
             {
                 var node = group.Nodes.Add(name);
@@ -224,7 +300,7 @@ public sealed partial class StudioForm : Form
             group.Expand();
         }
     }
-    private void SelectLibrary()
+    private void SelectLibrary(bool activateLiveLook = true)
     {
         if (library.SelectedNode?.Tag is not Item item) return;
         if (item.Kind == "Scene")
@@ -236,6 +312,7 @@ public sealed partial class StudioForm : Form
         if (item.Kind == "Look")
         {
             collectionId = item.Id;
+            if (activateLiveLook) liveCollectionId = item.Id;
             sceneId = model.Project.Collections.Single(c => c.Id == item.Id).SceneIds.FirstOrDefault();
             layerId = null;
             RefreshLayers();
@@ -285,10 +362,7 @@ public sealed partial class StudioForm : Form
     private void InspectEffect(Guid id)
     {
         var effect = model.Project.Effects.FirstOrDefault(e => e.Id == id);
-        inspector.SelectedObject = effect is null ? null : new EffectInspector(effect, edit => model.Edit(p => p with
-        {
-            Effects = p.Effects.Select(e => e.Id == id ? edit(e) : e).ToList()
-        }));
+        inspector.SelectedObject = effect is null ? null : new EffectInspector(effect, edit => model.EditEffect(id, edit));
     }
     private void ChangeLayers(Func<List<EffectLayer>, List<EffectLayer>> update)
     {
@@ -323,6 +397,8 @@ public sealed partial class StudioForm : Form
     private void UpdateMarkers()
     {
         var looks = model.Project.Collections.ToDictionary(c => c.Id, c => c.Name);
+        if (timeline.Selected is { } selected && !looks.ContainsKey(selected.CollectionId))
+            timeline.Selected = null;
         timeline.Markers = cues.Where(c => looks.ContainsKey(c.CollectionId)).OrderBy(c => c.Time).Select(c => (c, looks[c.CollectionId])).ToArray();
         timeline.Invalidate();
         RenderPreview();
@@ -342,7 +418,7 @@ public sealed partial class StudioForm : Form
         var project = model.Project;
         if (liveMode.Checked)
         {
-            var look = project.Collections.Any(c => c.Id == collectionId) ? collectionId : project.ActiveCollectionId;
+            var look = project.Collections.Any(c => c.Id == liveCollectionId) ? liveCollectionId : project.ActiveCollectionId;
             Volatile.Write(ref frames, SceneRenderer.Render(project with { ActiveCollectionId = look }, liveClock.Elapsed, liveInput));
             time.Text = $"LIVE  {Timeline.FormatTime(liveClock.Elapsed.TotalSeconds)}";
             output.Invalidate();
@@ -403,7 +479,7 @@ public sealed partial class StudioForm : Form
     private void PaintOutput(object? sender, PaintEventArgs e)
     {
         int y = 12;
-        var caption = Color.FromArgb(218, 227, 243);
+        using var stripBorder = new Pen(SystemColors.ControlDark);
         foreach (var device in model.Project.Devices)
         {
             var frame = frames.FirstOrDefault(f => f.DeviceId == device.Id);
@@ -412,7 +488,7 @@ public sealed partial class StudioForm : Form
             foreach (var strip in device.Strips.OrderBy(s => s.HardwareIndex))
             {
                 if (y + 40 > output.Height) return;
-                TextRenderer.DrawText(e.Graphics, $"{strip.Name} · {strip.LedCount} LEDs", Font, new Point(11, y), caption);
+                TextRenderer.DrawText(e.Graphics, $"{strip.Name} · {strip.LedCount} LEDs", Font, new Point(11, y), output.ForeColor);
                 var width = Math.Max(1, output.Width - 22);
                 var samples = Math.Min(Math.Min(strip.LedCount, width), 100);
                 for (int i = 0; i < samples; i++)
@@ -423,6 +499,7 @@ public sealed partial class StudioForm : Form
                     int right = width * (i + 1) / samples;
                     e.Graphics.FillRectangle(brush, 11 + left, y + 20, right - left, 16);
                 }
+                e.Graphics.DrawRectangle(stripBorder, 10, y + 19, width + 1, 17);
                 offset += strip.LedCount * 3;
                 y += 49;
             }
@@ -452,7 +529,7 @@ public sealed partial class StudioForm : Form
             cues.Clear();
             timeline.Selected = null;
             sceneId = model.Project.Scenes.FirstOrDefault()?.Id;
-            collectionId = model.Project.ActiveCollectionId ?? model.Project.Collections.FirstOrDefault()?.Id;
+            liveCollectionId = collectionId = model.Project.ActiveCollectionId ?? model.Project.Collections.FirstOrDefault()?.Id;
             layerId = null;
             RefreshStudio();
         }, fileOperation: true);

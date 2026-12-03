@@ -217,7 +217,7 @@ partial class StudioForm
         layers.RowHeadersVisible = false;
         layers.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         layers.MultiSelect = false;
-        layers.BackgroundColor = Color.FromArgb(25, 30, 40);
+        layers.BackgroundColor = SystemColors.Window;
         layers.BorderStyle = BorderStyle.None;
         layerColumn.Name = "layerColumn";
         layerColumn.HeaderText = "Layer";
@@ -241,21 +241,17 @@ partial class StudioForm
         inspector.PropertySort = PropertySort.Categorized;
         timeline.Dock = DockStyle.Fill;
         videoHost.Dock = DockStyle.Fill;
-        videoHost.BackColor = Color.FromArgb(25, 30, 40);
         videoPlaceholder.Dock = DockStyle.Fill;
         videoPlaceholder.Text = "Video preview";
         videoPlaceholder.TextAlign = ContentAlignment.MiddleCenter;
-        videoPlaceholder.ForeColor = Color.FromArgb(220, 232, 247);
         videoHost.Controls.Add(videoPlaceholder);
         output.Dock = DockStyle.Fill;
-        output.BackColor = Color.FromArgb(25, 30, 40);
+        output.BackColor = SystemColors.Window;
+        output.ForeColor = SystemColors.WindowText;
         transport.SizingGrip = false;
-        transport.BackColor = Color.FromArgb(42, 51, 67);
         status.Spring = true;
         status.TextAlign = ContentAlignment.MiddleLeft;
-        status.ForeColor = Color.FromArgb(220, 232, 247);
         status.Text = "Preview only";
-        time.ForeColor = Color.FromArgb(220, 232, 247);
         time.Text = "00:00:00.0";
         transport.Items.AddRange(new ToolStripItem[] { status, time });
         tools.GripStyle = ToolStripGripStyle.Hidden;
@@ -308,8 +304,6 @@ partial class StudioForm
         libraryPaneHeading.Height = 26;
         libraryPaneHeading.Padding = new Padding(8, 0, 0, 0);
         libraryPaneHeading.TextAlign = ContentAlignment.MiddleLeft;
-        libraryPaneHeading.BackColor = Color.FromArgb(42, 51, 67);
-        libraryPaneHeading.ForeColor = Color.FromArgb(220, 232, 247);
         libraryPane.Controls.Add(library);
         libraryPane.Controls.Add(libraryTools);
         libraryPane.Controls.Add(libraryPaneHeading);
@@ -319,8 +313,6 @@ partial class StudioForm
         layerPaneHeading.Height = 26;
         layerPaneHeading.Padding = new Padding(8, 0, 0, 0);
         layerPaneHeading.TextAlign = ContentAlignment.MiddleLeft;
-        layerPaneHeading.BackColor = Color.FromArgb(42, 51, 67);
-        layerPaneHeading.ForeColor = Color.FromArgb(220, 232, 247);
         layerPane.Controls.Add(layers);
         layerPane.Controls.Add(layerTools);
         layerPane.Controls.Add(layerPaneHeading);
@@ -330,8 +322,6 @@ partial class StudioForm
         inspectorPaneHeading.Height = 26;
         inspectorPaneHeading.Padding = new Padding(8, 0, 0, 0);
         inspectorPaneHeading.TextAlign = ContentAlignment.MiddleLeft;
-        inspectorPaneHeading.BackColor = Color.FromArgb(42, 51, 67);
-        inspectorPaneHeading.ForeColor = Color.FromArgb(220, 232, 247);
         inspectorPane.Controls.Add(inspector);
         inspectorPane.Controls.Add(inspectorPaneHeading);
         videoPane.Dock = DockStyle.Fill;
@@ -340,8 +330,6 @@ partial class StudioForm
         videoPaneHeading.Height = 26;
         videoPaneHeading.Padding = new Padding(8, 0, 0, 0);
         videoPaneHeading.TextAlign = ContentAlignment.MiddleLeft;
-        videoPaneHeading.BackColor = Color.FromArgb(42, 51, 67);
-        videoPaneHeading.ForeColor = Color.FromArgb(220, 232, 247);
         videoPane.Controls.Add(videoHost);
         videoPane.Controls.Add(videoPaneHeading);
         outputPane.Dock = DockStyle.Fill;
@@ -350,8 +338,6 @@ partial class StudioForm
         outputPaneHeading.Height = 26;
         outputPaneHeading.Padding = new Padding(8, 0, 0, 0);
         outputPaneHeading.TextAlign = ContentAlignment.MiddleLeft;
-        outputPaneHeading.BackColor = Color.FromArgb(42, 51, 67);
-        outputPaneHeading.ForeColor = Color.FromArgb(220, 232, 247);
         outputPane.Controls.Add(output);
         outputPane.Controls.Add(outputPaneHeading);
         timelinePane.Dock = DockStyle.Fill;
@@ -360,8 +346,6 @@ partial class StudioForm
         timelinePaneHeading.Height = 26;
         timelinePaneHeading.Padding = new Padding(8, 0, 0, 0);
         timelinePaneHeading.TextAlign = ContentAlignment.MiddleLeft;
-        timelinePaneHeading.BackColor = Color.FromArgb(42, 51, 67);
-        timelinePaneHeading.ForeColor = Color.FromArgb(220, 232, 247);
         timelinePane.Controls.Add(timeline);
         timelinePane.Controls.Add(timelineTools);
         timelinePane.Controls.Add(timelinePaneHeading);
@@ -371,8 +355,6 @@ partial class StudioForm
         workspacePaneHeading.Height = 26;
         workspacePaneHeading.Padding = new Padding(8, 0, 0, 0);
         workspacePaneHeading.TextAlign = ContentAlignment.MiddleLeft;
-        workspacePaneHeading.BackColor = Color.FromArgb(42, 51, 67);
-        workspacePaneHeading.ForeColor = Color.FromArgb(220, 232, 247);
         editSplit.Dock = DockStyle.Fill;
         editSplit.Orientation = Orientation.Vertical;
         editSplit.Size = new Size(1320, 800);
@@ -380,7 +362,7 @@ partial class StudioForm
         editSplit.SplitterDistance = 610;
         editSplit.Panel1MinSize = 260;
         editSplit.Panel2MinSize = 210;
-        editSplit.BackColor = Color.FromArgb(74, 88, 110);
+        editSplit.BackColor = SystemColors.ControlDark;
         editSplit.Panel1.Controls.Add(layerPane);
         editSplit.Panel2.Controls.Add(inspectorPane);
         monitorSplit.Dock = DockStyle.Fill;
@@ -390,7 +372,7 @@ partial class StudioForm
         monitorSplit.SplitterDistance = 465;
         monitorSplit.Panel1MinSize = 270;
         monitorSplit.Panel2MinSize = 180;
-        monitorSplit.BackColor = Color.FromArgb(74, 88, 110);
+        monitorSplit.BackColor = SystemColors.ControlDark;
         monitorSplit.Panel1.Controls.Add(videoPane);
         monitorSplit.Panel2.Controls.Add(outputPane);
         contentSplit.Dock = DockStyle.Fill;
@@ -400,7 +382,7 @@ partial class StudioForm
         contentSplit.SplitterDistance = 198;
         contentSplit.Panel1MinSize = 160;
         contentSplit.Panel2MinSize = 155;
-        contentSplit.BackColor = Color.FromArgb(74, 88, 110);
+        contentSplit.BackColor = SystemColors.ControlDark;
         contentSplit.Panel1.Controls.Add(monitorSplit);
         contentSplit.Panel2.Controls.Add(editSplit);
         librarySplit.Dock = DockStyle.Fill;
@@ -410,7 +392,7 @@ partial class StudioForm
         librarySplit.SplitterDistance = 245;
         librarySplit.Panel1MinSize = 180;
         librarySplit.Panel2MinSize = 510;
-        librarySplit.BackColor = Color.FromArgb(74, 88, 110);
+        librarySplit.BackColor = SystemColors.ControlDark;
         librarySplit.Panel1.Controls.Add(libraryPane);
         librarySplit.Panel2.Controls.Add(contentSplit);
         workspaceSplit.Dock = DockStyle.Fill;
@@ -420,7 +402,7 @@ partial class StudioForm
         workspaceSplit.SplitterDistance = 554;
         workspaceSplit.Panel1MinSize = 347;
         workspaceSplit.Panel2MinSize = 126;
-        workspaceSplit.BackColor = Color.FromArgb(74, 88, 110);
+        workspaceSplit.BackColor = SystemColors.ControlDark;
         workspaceSplit.Panel1.Controls.Add(workspacePane);
         workspaceSplit.Panel2.Controls.Add(timelinePane);
         workspacePane.Controls.Add(librarySplit);
@@ -430,7 +412,6 @@ partial class StudioForm
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(1320, 830);
         MinimumSize = new Size(950, 620);
-        BackColor = Color.FromArgb(25, 30, 40);
         Font = new Font("Segoe UI", 9F);
         Name = "StudioForm";
         Text = "Visualedizer Studio";
