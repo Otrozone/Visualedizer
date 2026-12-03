@@ -59,9 +59,10 @@ Switch to **Live Input** and select a look. The demo's **Audio + video input** l
 | Control | What it does |
 | --- | --- |
 | **Capture audio** | Captures audio playing through the default or selected Windows playback device using WASAPI loopback. The meters show RMS, Bass, Mid, and Treble. |
+| **Low % / Max %** | Set the measured levels where each band reaches zero and full brightness. **Input %** shows the measured signal, and **Output %** shows the level sent to effects after applying the range. Studio remembers the ranges across projects. |
 | **Capture row** | Reads a horizontal row of colors from the selected display. **Y %** moves the row vertically. **From %** and **To %** set the horizontal extent, and **Reverse** flips its direction. |
 | **Use video row** | On the selected layer, maps the captured row to the layer's LED range. |
-| **Audio brightness** | On the selected layer, uses Volume, Bass, Mid, or Treble to scale brightness. Choose **None** for constant brightness. |
+| **Audio brightness** | On the selected layer, uses Volume (RMS), Bass, Mid, or Treble to scale brightness. Choose **None** for constant brightness. |
 
 A layer can use both input bindings. If the meters move but the LEDs do not react in preview, check that the active look includes the scene and that the layer has **Audio brightness** configured. A row-based layer needs video in Player or an enabled screen capture in Live Input to receive colors.
 

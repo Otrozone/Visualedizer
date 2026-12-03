@@ -11,7 +11,7 @@ public sealed partial class StudioForm
     private ComboBox audioDevice = null!, monitorDevice = null!;
     private CheckBox audioEnabled = null!, screenEnabled = null!, reverseRow = null!;
     private NumericUpDown rowPercent = null!, startPercent = null!, endPercent = null!;
-    private ProgressBar[] meters = [];
+    private LiveAudioBandControls rmsBand = null!, bassBand = null!, midBand = null!, trebleBand = null!;
     private Label captureStatus = null!;
     private LiveAudioCapture? audioCapture;
     private readonly ScreenRowCapture screenCapture = new();
@@ -30,7 +30,7 @@ public sealed partial class StudioForm
         liveMode.Click += (_, _) => SetLiveMode(true);
 
         livePanel = new Panel { Dock = DockStyle.Fill, Visible = false, AutoScroll = true };
-        var controls = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6), FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        var controls = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6), FlowDirection = FlowDirection.TopDown, WrapContents = false };
         audioEnabled = new CheckBox { Text = "Capture audio", AutoSize = true };
         screenEnabled = new CheckBox { Text = "Capture row", AutoSize = true };
         audioDevice = DeviceList();
@@ -44,12 +44,166 @@ public sealed partial class StudioForm
         controls.Controls.Add(Row(audioEnabled, audioDevice));
         controls.Controls.Add(Row(screenEnabled, monitorDevice));
         controls.Controls.Add(Row(Caption("Y %"), rowPercent, Caption("From %"), startPercent, Caption("To %"), endPercent, reverseRow));
-        meters = Enumerable.Range(0, 4).Select(_ => new ProgressBar { Width = 48, Height = 14, Margin = new Padding(2, 5, 5, 2) }).ToArray();
-        controls.Controls.Add(Row(Caption("RMS"), meters[0], Caption("Bass"), meters[1], Caption("Mid"), meters[2], Caption("Treble"), meters[3]));
+        controls.Controls.Add(CreateAudioRangeTable());
         captureStatus = Caption("");
         controls.Controls.Add(captureStatus);
         livePanel.Controls.Add(controls);
         videoHost.Controls.Add(livePanel);
+    }
+
+    private TableLayoutPanel CreateAudioRangeTable()
+    {
+        var table = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 7, RowCount = 5 };
+        var inputHeader = Caption("Input %");
+        table.Controls.Add(inputHeader, 1, 0);
+        table.SetColumnSpan(inputHeader, 2);
+        var outputHeader = Caption("Output %");
+        table.Controls.Add(outputHeader, 3, 0);
+        table.SetColumnSpan(outputHeader, 2);
+        table.Controls.Add(Caption("Low %"), 5, 0);
+        table.Controls.Add(Caption("Max %"), 6, 0);
+
+        rmsBand = new(table, 1, "RMS");
+        bassBand = new(table, 2, "Bass");
+        midBand = new(table, 3, "Mid");
+        trebleBand = new(table, 4, "Treble");
+        FormClosed += (_, _) =>
+        {
+            rmsBand.Save();
+            bassBand.Save();
+            midBand.Save();
+            trebleBand.Save();
+        };
+        return table;
+    }
+
+    private sealed class LiveAudioBandControls
+    {
+        private readonly string band;
+        private readonly NumericUpDown low;
+        private readonly NumericUpDown max;
+        private readonly (ProgressBar Bar, Label Percentage) inputMeter;
+        private readonly (ProgressBar Bar, Label Percentage) outputMeter;
+        private LiveAudioRange range;
+
+        public LiveAudioBandControls(TableLayoutPanel table, int row, string band)
+        {
+            this.band = band;
+            range = LiveAudioRangePreferences.Read(band);
+            low = CreateRangeInput($"{band} low percent", range.LowPercent);
+            max = CreateRangeInput($"{band} max percent", range.MaxPercent);
+            low.Maximum = range.MaxPercent - LiveAudioRange.Step;
+            max.Minimum = range.LowPercent + LiveAudioRange.Step;
+            low.ValueChanged += (_, _) => UpdateRange(low);
+            max.ValueChanged += (_, _) => UpdateRange(max);
+
+            table.Controls.Add(Caption(band), 0, row);
+            inputMeter = AddLevelMeter(table, row, 1, band, isOutput: false);
+            outputMeter = AddLevelMeter(table, row, 3, band, isOutput: true);
+            table.Controls.Add(low, 5, row);
+            table.Controls.Add(max, 6, row);
+        }
+
+        private static (ProgressBar Bar, Label Percentage) AddLevelMeter(TableLayoutPanel table, int row, int column, string band, bool isOutput)
+        {
+            ProgressBar bar = isOutput ? new OutputLevelBar() : new ProgressBar();
+            bar.AccessibleName = $"{band} {(isOutput ? "output" : "input")} level";
+            bar.Maximum = 1000;
+            Control meter = isOutput ? bar : CreateInputMeterFrame(bar);
+            meter.Size = new Size(48, 14);
+            meter.Anchor = AnchorStyles.Left;
+            var percentage = new Label { Text = 0m.ToString("F1"), Width = 44, TextAlign = ContentAlignment.MiddleRight, Anchor = AnchorStyles.Left };
+            table.Controls.Add(meter, column, row);
+            table.Controls.Add(percentage, column + 1, row);
+            return (bar, percentage);
+        }
+
+        private static Panel CreateInputMeterFrame(ProgressBar bar)
+        {
+            var frame = new Panel { Padding = new Padding(1) };
+            bar.Dock = DockStyle.Fill;
+            frame.Controls.Add(bar);
+            frame.Paint += (_, e) =>
+            {
+                Color border = SystemInformation.HighContrast ? SystemColors.WindowText
+                    : Application.IsDarkModeEnabled ? Color.FromArgb(0x6A, 0xA7, 0x86) : Color.FromArgb(0x4F, 0x89, 0x65);
+                ControlPaint.DrawBorder(e.Graphics, frame.ClientRectangle, border, ButtonBorderStyle.Solid);
+            };
+            return frame;
+        }
+
+        private static NumericUpDown CreateRangeInput(string name, decimal value) => new()
+        {
+            AccessibleName = name,
+            Width = 62,
+            DecimalPlaces = 1,
+            Increment = LiveAudioRange.Step,
+            Minimum = 0,
+            Maximum = 100,
+            Value = value
+        };
+
+        private void UpdateRange(NumericUpDown input)
+        {
+            decimal rounded = decimal.Round(input.Value, 1, MidpointRounding.AwayFromZero);
+            if (rounded != input.Value)
+            {
+                input.Value = rounded;
+                return;
+            }
+            range = new(low.Value, max.Value);
+            low.Maximum = range.MaxPercent - LiveAudioRange.Step;
+            max.Minimum = range.LowPercent + LiveAudioRange.Step;
+        }
+
+        public double Sample(double input)
+        {
+            double level = double.IsNaN(input) ? 0 : Math.Clamp(input, 0, 1);
+            double output = range.Map(level);
+            UpdateLevelMeter(inputMeter, level);
+            UpdateLevelMeter(outputMeter, output);
+            return output;
+        }
+
+        private static void UpdateLevelMeter((ProgressBar Bar, Label Percentage) meter, double level)
+        {
+            int tenths = (int)Math.Round(level * meter.Bar.Maximum, MidpointRounding.AwayFromZero);
+            if (meter.Bar.Value == tenths) return;
+            meter.Bar.Value = tenths;
+            meter.Bar.Invalidate();
+            meter.Percentage.Text = (tenths / 10m).ToString("F1");
+        }
+
+        public void Save() => LiveAudioRangePreferences.Save(band, range);
+    }
+
+    private sealed class OutputLevelBar : ProgressBar
+    {
+        public OutputLevelBar()
+        {
+            // Windows visual styles override the native progress bar's fill color.
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var (track, fill, border) = SystemInformation.HighContrast
+                ? (SystemColors.Window, SystemColors.Highlight, SystemColors.WindowText)
+                : Application.IsDarkModeEnabled
+                    ? (Color.FromArgb(0x20, 0x31, 0x44), Color.FromArgb(0x63, 0xAF, 0xFF), Color.FromArgb(0x5E, 0x78, 0x94))
+                    : (Color.FromArgb(0xE9, 0xF1, 0xFA), Color.FromArgb(0x17, 0x68, 0xB7), Color.FromArgb(0x80, 0x99, 0xB4));
+
+            var inner = Rectangle.Inflate(ClientRectangle, -1, -1);
+            if (inner.Width <= 0 || inner.Height <= 0) return;
+
+            using var trackBrush = new SolidBrush(track);
+            using var fillBrush = new SolidBrush(fill);
+            e.Graphics.FillRectangle(trackBrush, inner);
+            int fillWidth = (int)Math.Round(inner.Width * (Value / (double)Maximum));
+            e.Graphics.FillRectangle(fillBrush, inner.X, inner.Y, fillWidth, inner.Height);
+            ControlPaint.DrawBorder(e.Graphics, ClientRectangle, border, ButtonBorderStyle.Solid);
+        }
     }
 
     private void UpdateOutputButton() => ledOutput.Text = model.IsRunning ? "Stop LEDs" : "Start LEDs";
@@ -151,15 +305,11 @@ public sealed partial class StudioForm
                 }
             }
         }
-        liveInput = new(audio, row);
-        meters[0].Value = MeterValue(audio.Volume);
-        meters[1].Value = MeterValue(audio.Bass);
-        meters[2].Value = MeterValue(audio.Mid);
-        meters[3].Value = MeterValue(audio.Treble);
+        liveInput = new(new AudioLevels(rmsBand.Sample(audio.Volume), bassBand.Sample(audio.Bass),
+            midBand.Sample(audio.Mid), trebleBand.Sample(audio.Treble)), row);
         captureStatus.Text = screenError ?? audioError ?? (row.Length > 0 ? $"Screen row sampled  |  {row.Length} colors" : "");
     }
 
-    private static int MeterValue(double value) => (int)Math.Round(Math.Clamp(value, 0, 1) * 100);
     private void DisposeAudio()
     {
         audioCapture?.Dispose();
