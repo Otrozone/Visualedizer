@@ -53,7 +53,7 @@ internal sealed class LayerInspector(EffectLayer layer, StripChoice[] strips, IR
 
 internal sealed record StripChoice(Guid Id, string Label)
 {
-    public static StripChoice[] FromDevices(IReadOnlyList<Device> devices)
+    public static StripChoice[] FromEnabledStrips(IReadOnlyList<Device> devices)
     {
         var devicesByName = devices.ToLookup(device => device.Name, StringComparer.OrdinalIgnoreCase);
         var choices = new List<StripChoice>();
@@ -63,11 +63,10 @@ internal sealed record StripChoice(Guid Id, string Label)
             var device = devices[index];
             var deviceLabel = devicesByName[device.Name].Count() > 1 ? $"{device.Name} (Device {index + 1})" : device.Name;
             var stripsByName = device.Strips.ToLookup(strip => strip.Name, StringComparer.OrdinalIgnoreCase);
-            foreach (var strip in device.Strips.OrderBy(strip => strip.HardwareIndex))
+            foreach (var strip in device.Strips.Where(strip => strip.Enabled).OrderBy(strip => strip.HardwareIndex))
             {
                 var stripLabel = stripsByName[strip.Name].Count() > 1 ? $"{strip.Name} (Output {strip.HardwareIndex + 1})" : strip.Name;
                 var label = $"{deviceLabel} / {stripLabel}";
-                if (!strip.Enabled) label += " (disabled)";
                 while (!labels.Add(label))
                     label += $" (Device {index + 1}, Output {strip.HardwareIndex + 1})";
                 choices.Add(new(strip.Id, label));

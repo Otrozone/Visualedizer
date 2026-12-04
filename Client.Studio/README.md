@@ -28,8 +28,8 @@ A **look** is an ordered collection of scenes. A **scene** contains layers. Each
 
 1. Choose **+ Look**, then **+ Scene**. Select the look and then the scene in the library, and choose **Link scene**.
 2. Choose **+ Effect** and edit it in the **Effect** panel. Choose **Solid**, **Gradient**, **Rainbow**, **Chase**, **Pulse**, **Sparkle**, **LED strobe**, or **Audio Level** to see its preview and controls. The **Inspector** shows all effect properties, and edits stay in sync between both panels. You can also select a layer to edit its shared effect while viewing the layer properties in the Inspector. Use **View → Effect** if the panel is hidden.
-3. With the scene selected for editing, select the effect and use **+ Layer**. New layers use the selected effect and default to the first strip unless a strip is selected. Use **LED strip** in the layer inspector to route the layer to any project strip.
-4. Use the layer arrows to change the order. Studio draws the top row over the rows below it. Each layer has an enabled state, a zero-based **StartLed**, a **LedCount** of zero to extend to the end of the strip, opacity from 0 to 1, and Normal, Add, Multiply, or Screen blending.
+3. With the scene selected for editing, select a strip heading or one of its layers. Select an effect in the Library and use **+ Layer** to add it at the top of that strip's group. Use **LED strip** in the layer inspector to move a layer to another group.
+4. Use the layer arrows to change the order within a strip. Studio draws the top layer over the layers below it. Each layer has an enabled state, a zero-based **StartLed**, a **LedCount** of zero to extend to the end of the strip, opacity from 0 to 1, and Normal, Add, Multiply, or Screen blending.
 
 The project format and renderer also support ordered brightness, saturation, and hue filters. Editing those filter parameters currently requires editing the project JSON.
 

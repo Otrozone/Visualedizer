@@ -14,12 +14,13 @@ public sealed partial class StudioForm : Form
     private readonly List<Cue> cues = [];
     private readonly Stopwatch demoClock = new();
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 50 };
-    private Guid? sceneId, layerId, collectionId, liveCollectionId;
+    private Guid? sceneId, stripId, layerId, collectionId, liveCollectionId;
     private double position, demoStart, duration = 60;
     private bool mediaLoaded, updating, busy;
     private bool closing, closePending;
     private IReadOnlyList<DeviceFrame> frames = [];
     private sealed record Item(string Kind, Guid Id);
+    private sealed record LayerRow(Guid StripId, Guid? LayerId = null);
 
     public StudioForm()
     {
@@ -217,11 +218,18 @@ public sealed partial class StudioForm : Form
         moveUpItem.Click += (_, _) => Edit(() => MoveLayer(-1));
         moveDownItem.Click += (_, _) => Edit(() => MoveLayer(1));
         removeLayerItem.Click += (_, _) => Edit(() => ChangeLayers(list => list.Where(l => l.Id != layerId).ToList()));
+        WireLayerMenu();
         layers.SelectionChanged += (_, _) =>
         {
             if (updating || layers.SelectedRows.Count == 0) return;
-            layerId = (Guid)layers.SelectedRows[0].Tag!;
+            UpdateLayerSelection(layers.SelectedRows[0]);
             InspectLayer();
+        };
+        layers.CellFormatting += (_, e) =>
+        {
+            if (e.RowIndex < 0 || layers.Rows[e.RowIndex].Tag is not LayerRow { LayerId: null } || e.CellStyle is not { } style) return;
+            style.BackColor = layers.ColumnHeadersDefaultCellStyle.BackColor;
+            style.ForeColor = layers.ColumnHeadersDefaultCellStyle.ForeColor;
         };
         layers.CellClick += (_, e) =>
         {
@@ -229,6 +237,46 @@ public sealed partial class StudioForm : Form
         };
         inspector.PropertyValueChanged += (_, _) => RefreshStudio(rebuildInspector: false);
         effectEditor.EffectChanged += (id, edit) => Edit(() => model.EditEffect(id, edit));
+    }
+
+    private void WireLayerMenu()
+    {
+        var menu = new ContextMenuStrip();
+        var makeIndependent = new ToolStripMenuItem("Make Independent");
+        menu.Items.Add(makeIndependent);
+        layers.Disposed += (_, _) => menu.Dispose();
+
+        (Guid Scene, Guid Layer) target = default;
+        makeIndependent.Click += (_, _) => Edit(() =>
+        {
+            model.MakeIndependent(target.Scene, target.Layer);
+            layerId = target.Layer;
+            InspectLayer();
+        });
+
+        layers.MouseUp += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Right) return;
+            var hit = layers.HitTest(e.X, e.Y);
+            if (hit.RowIndex >= 0) ShowMenu(layers.Rows[hit.RowIndex], e.Location);
+        };
+        layers.KeyDown += (_, e) =>
+        {
+            if (e.KeyData is not (Keys.Apps or (Keys.Shift | Keys.F10)) || layers.SelectedRows.Count == 0) return;
+            var row = layers.SelectedRows[0];
+            var bounds = layers.GetRowDisplayRectangle(row.Index, cutOverflow: true);
+            e.SuppressKeyPress = ShowMenu(row, new Point(bounds.Left, bounds.Bottom));
+        };
+
+        bool ShowMenu(DataGridViewRow row, Point location)
+        {
+            if (busy || sceneId is not Guid scene || row.Tag is not LayerRow { LayerId: Guid layer }) return false;
+            target = (scene, layer);
+            makeIndependent.Enabled = model.Project.Scenes.FirstOrDefault(s => s.Id == scene)?.Layers
+                .FirstOrDefault(l => l.Id == layer)?.EffectId is not null;
+            menu.Show(layers, location);
+            return true;
+        }
     }
 
     private void WireTimeline()
@@ -368,32 +416,53 @@ public sealed partial class StudioForm : Form
                 : $"Selected look: {library.SelectedNode.Text}  |  Add a cue to place it on the timeline.";
         }
         if (item.Kind == "Effect") InspectEffect(item.Id);
+        if (item.Kind == "Strip")
+        {
+            stripId = item.Id;
+            layerId = null;
+            RefreshLayers();
+        }
     }
 
     private void RefreshLayers(bool rebuildInspector = true)
     {
         var scene = model.Project.Scenes.FirstOrDefault(s => s.Id == sceneId);
-        var strips = StripChoice.FromDevices(model.Project.Devices);
-        var stripLabels = strips.ToDictionary(strip => strip.Id, strip => strip.Label);
+        var strips = StripChoice.FromEnabledStrips(model.Project.Devices);
         updating = true;
         try
         {
             layers.Rows.Clear();
-            foreach (var layer in scene?.Layers ?? [])
+            DataGridViewRow? selectedLayer = null;
+            DataGridViewRow? selectedStrip = null;
+            if (scene is not null)
             {
-                var effect = model.Project.Effects.FirstOrDefault(e => e.Id == layer.EffectId);
-                var source = layer.UseVideoRow ? "Video row" : effect?.Name ?? "Filter";
-                if (layer.AudioResponse != AudioResponse.None) source += $" + {layer.AudioResponse}";
-                int index = layers.Rows.Add(layer.Name, source, stripLabels[layer.StripId], layer.Opacity.ToString("P0"), layer.Enabled ? "Yes" : "No");
-                layers.Rows[index].Tag = layer.Id;
+                var byStrip = scene.Layers.ToLookup(layer => layer.StripId);
+                foreach (var strip in strips)
+                {
+                    var heading = layers.Rows[layers.Rows.Add(strip.Label)];
+                    heading.Tag = new LayerRow(strip.Id);
+                    if (strip.Id == stripId) selectedStrip = heading;
+
+                    foreach (var layer in byStrip[strip.Id])
+                    {
+                        var effect = model.Project.Effects.FirstOrDefault(e => e.Id == layer.EffectId);
+                        var source = layer.UseVideoRow ? "Video row" : effect?.Name ?? "Filter";
+                        if (layer.AudioResponse != AudioResponse.None) source += $" + {layer.AudioResponse}";
+                        var row = layers.Rows[layers.Rows.Add(layer.Name, source, layer.Opacity.ToString("P0"), layer.Enabled ? "Yes" : "No")];
+                        row.Tag = new LayerRow(strip.Id, layer.Id);
+                        row.Cells[0].Style.Padding = new Padding(16, 0, 0, 0);
+                        if (layer.Id == layerId) selectedLayer = row;
+                    }
+                }
             }
-            var selected = layers.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => (Guid)r.Tag! == layerId) ?? layers.Rows.Cast<DataGridViewRow>().FirstOrDefault();
+            var selected = selectedLayer ?? selectedStrip ?? layers.Rows.Cast<DataGridViewRow>().FirstOrDefault();
             layers.ClearSelection();
+            layers.CurrentCell = selected?.Cells[0];
             if (selected is not null) selected.Selected = true;
-            layerId = selected?.Tag as Guid?;
+            UpdateLayerSelection(selected);
         }
         finally { updating = false; }
-        if (!rebuildInspector)
+        if (!rebuildInspector && (inspector.SelectedObject is not LayerInspector layerInspector || layerInspector.Current.Id == layerId))
         {
             ShowEffectInEditor();
             return;
@@ -403,12 +472,32 @@ public sealed partial class StudioForm : Form
         else
             InspectLayer(strips);
     }
+
+    private void UpdateLayerSelection(DataGridViewRow? row)
+    {
+        var selection = row?.Tag as LayerRow;
+        stripId = selection?.StripId;
+        layerId = selection?.LayerId;
+        addLayerItem.Enabled = stripId is not null;
+        removeLayerItem.Enabled = layerId is not null;
+        moveUpItem.Enabled = HasNeighbor(-1);
+        moveDownItem.Enabled = HasNeighbor(1);
+
+        bool HasNeighbor(int offset)
+        {
+            if (row is null || layerId is null) return false;
+            int index = row.Index + offset;
+            return index >= 0 && index < layers.Rows.Count &&
+                layers.Rows[index].Tag is LayerRow { LayerId: not null } neighbor && neighbor.StripId == stripId;
+        }
+    }
+
     private void InspectLayer(StripChoice[]? strips = null)
     {
         var layer = model.Project.Scenes.FirstOrDefault(s => s.Id == sceneId)?.Layers.FirstOrDefault(l => l.Id == layerId);
         var selectedScene = sceneId;
         inspector.SelectedObject = layer is null || selectedScene is null ? null
-            : new LayerInspector(layer, strips ?? StripChoice.FromDevices(model.Project.Devices), model.Project.Effects,
+            : new LayerInspector(layer, strips ?? StripChoice.FromEnabledStrips(model.Project.Devices), model.Project.Effects,
                 edit => model.EditLayer(selectedScene.Value, layer.Id, edit));
         ShowEffectInEditor();
     }
@@ -442,20 +531,25 @@ public sealed partial class StudioForm : Form
     }
     private void AddLayer()
     {
+        if (stripId is not Guid target) throw new ProjectValidationException("Select an LED strip first.");
         var effect = library.SelectedNode?.Tag is Item { Kind: "Effect" } item
             ? model.Project.Effects.FirstOrDefault(e => e.Id == item.Id) : model.Project.Effects.FirstOrDefault();
         if (effect is null) throw new ProjectValidationException("Create an effect first.");
-        var strip = library.SelectedNode?.Tag is Item { Kind: "Strip" } target
-            ? model.Project.Devices.SelectMany(d => d.Strips).Single(s => s.Id == target.Id) : model.Project.Devices[0].Strips[0];
-        var layer = new EffectLayer { Id = Guid.NewGuid(), Name = effect.Name, StripId = strip.Id, EffectId = effect.Id };
+        var layer = new EffectLayer { Id = Guid.NewGuid(), Name = effect.Name, StripId = target, EffectId = effect.Id };
         ChangeLayers(list => [layer, .. list]);
         layerId = layer.Id;
     }
     private void MoveLayer(int offset) => ChangeLayers(list =>
     {
         var index = list.FindIndex(l => l.Id == layerId);
-        int next = index + offset;
-        if (index >= 0 && next >= 0 && next < list.Count) (list[index], list[next]) = (list[next], list[index]);
+        if (index < 0) return list;
+        var target = list[index].StripId;
+        for (int next = index + offset; next >= 0 && next < list.Count; next += offset)
+        {
+            if (list[next].StripId != target) continue;
+            (list[index], list[next]) = (list[next], list[index]);
+            break;
+        }
         return list;
     });
     private void LinkScene()
@@ -603,7 +697,7 @@ public sealed partial class StudioForm : Form
             timeline.Selected = null;
             sceneId = model.Project.Scenes.FirstOrDefault()?.Id;
             liveCollectionId = collectionId = model.Project.ActiveCollectionId ?? model.Project.Collections.FirstOrDefault()?.Id;
-            layerId = null;
+            stripId = layerId = null;
             RefreshStudio();
         }, fileOperation: true);
     private async Task<bool> ConfirmExitAsync()
