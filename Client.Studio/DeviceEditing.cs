@@ -16,6 +16,24 @@ public sealed partial class MainViewModel
         Edit(project => WithDevices(project, devices));
     }
 
+    internal void EditDevice(Guid id, Func<Device, Device> edit)
+    {
+        if (IsRunning) throw new ProjectValidationException("Stop LEDs before editing devices.");
+        Edit(project => project with
+        {
+            Devices = project.Devices.Select(device => device.Id == id ? edit(device) : device).ToList()
+        });
+    }
+
+    internal void EditStrip(Guid id, Func<LedStrip, LedStrip> edit)
+    {
+        var device = Project.Devices.Single(d => d.Strips.Any(strip => strip.Id == id));
+        EditDevice(device.Id, d => d with
+        {
+            Strips = d.Strips.Select(strip => strip.Id == id ? edit(strip) : strip).ToList()
+        });
+    }
+
     internal static StudioProject WithDevices(StudioProject project, IReadOnlyList<Device> devices)
     {
         var stripIds = devices.SelectMany(d => d.Strips).Select(s => s.Id).ToHashSet();

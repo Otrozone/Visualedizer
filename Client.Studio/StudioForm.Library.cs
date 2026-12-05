@@ -14,10 +14,11 @@ public sealed partial class StudioForm
 
         var menu = new ContextMenuStrip();
         var add = new ToolStripMenuItem();
+        var editScenes = new ToolStripMenuItem("Edit scenes…");
         var rename = new ToolStripMenuItem("Rename") { ShortcutKeyDisplayString = "F2" };
         var duplicate = new ToolStripMenuItem("Duplicate");
         var delete = new ToolStripMenuItem("Delete") { ShortcutKeyDisplayString = "Del" };
-        menu.Items.AddRange([add, rename, duplicate, delete]);
+        menu.Items.AddRange([add, editScenes, rename, duplicate, delete]);
         library.Disposed += (_, _) => menu.Dispose();
 
         TreeNode? menuNode = null;
@@ -25,6 +26,11 @@ public sealed partial class StudioForm
         {
             if (menuNode?.TreeView == library && GetAddableKind(menuNode) is { } kind)
                 AddLibraryItem(kind);
+        };
+        editScenes.Click += (_, _) =>
+        {
+            if (menuNode?.TreeView == library && menuNode.Tag is Item { Kind: "Look" } look)
+                EditLookScenes(look.Id, library);
         };
         rename.Click += (_, _) =>
         {
@@ -48,13 +54,17 @@ public sealed partial class StudioForm
             {
                 if (!ShowMenu(node, new Point(node.Bounds.Left, node.Bounds.Bottom))) return;
             }
+            else if (e.KeyData == Keys.Enter)
+            {
+                if (!ActivateSelectedLibraryItem(node)) return;
+            }
             else if (!IsManageable(node))
                 return;
             else if (e.KeyData == Keys.F2)
                 BeginLibraryRename(node, node);
             else if (e.KeyData == Keys.Delete)
                 DeleteLibraryItem(node);
-            else if (e.KeyData != Keys.Enter || !ActivateSelectedLibraryItem(node))
+            else
                 return;
             e.SuppressKeyPress = true;
         };
@@ -72,6 +82,7 @@ public sealed partial class StudioForm
 
             add.Available = kind is not null;
             add.Text = $"Add {kind}";
+            editScenes.Available = node.Tag is Item { Kind: "Look" };
             rename.Available = duplicate.Available = delete.Available = manage;
             menuNode = node;
             menu.Show(library, location);
@@ -79,38 +90,48 @@ public sealed partial class StudioForm
         }
     }
 
+    private void EditLookScenes(Guid lookId, Control source)
+    {
+        if (busy || model.Project.Collections.FirstOrDefault(look => look.Id == lookId) is not { } look) return;
+        using var dialog = new LookScenesEditor(look, model.Project.Scenes);
+        if (dialog.ShowDialog(source.FindForm() ?? this) != DialogResult.OK) return;
+
+        var sceneIds = dialog.SceneIds;
+        if (!look.SceneIds.SequenceEqual(sceneIds))
+            Edit(() => model.EditCollection(lookId, current => current with { SceneIds = sceneIds }));
+    }
+
     private static string? GetAddableKind(TreeNode? node) =>
         node is { Parent: null, Tag: string kind } && kind is "Look" or "Scene" or "Effect" ? kind : null;
 
     private void AddLibraryItem(string kind) => Edit(() =>
     {
-        switch (kind)
+        var id = kind switch
         {
-            case "Look": liveCollectionId = collectionId = model.AddCollection(); break;
-            case "Scene": sceneId = model.AddScene(); break;
-            case "Effect":
-                RefreshTree(new("Effect", model.AddEffect()));
-                SelectLibrary();
-                break;
-        }
+            "Look" => model.AddCollection(),
+            "Scene" => model.AddScene(),
+            "Effect" => model.AddEffect(),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        RefreshTree(new(kind, id));
+        SelectLibrary();
     });
 
     private static bool IsManageable(TreeNode? node) => node?.Tag is Item { Kind: "Look" or "Scene" or "Effect" };
 
     private bool ActivateSelectedLibraryItem(TreeNode node)
     {
-        if (busy || node.Tag is not Item item) return false;
-        if (item.Kind == "Effect")
-        {
-            if (inspector.SelectedObject is not EffectInspector) InspectEffect(item.Id);
-            return true;
-        }
+        if (busy) return false;
+        bool restoredEditor = editorSceneSelection is not null;
+        if (restoredEditor) ActivateLibraryEditor();
+        if (node.Tag is not Item item) return restoredEditor;
+        if (item.Kind == "Effect") return true;
         if (item.Kind == "Look" && liveMode.Checked && liveCollectionId != item.Id)
         {
             SelectLibrary();
             return true;
         }
-        return false;
+        return restoredEditor;
     }
 
     private void BeginLibraryRename(TreeNode node, TreeNode? previousSelection)

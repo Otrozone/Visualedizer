@@ -26,14 +26,18 @@ Drag the dividers to resize panes. Drag a pane header to stack, split, or float 
 
 A **look** is an ordered collection of scenes. A **scene** contains layers. Each layer targets one strip and can reference a shared **effect**. Editing the shared effect updates every layer that uses it. Linking a scene into multiple looks also shares its layers across those looks.
 
-1. Choose **+ Look**, then **+ Scene**. Select the look and then the scene in the library, and choose **Link scene**.
-2. Choose **+ Effect** and edit it in the **Effect** panel. Choose **Solid**, **Gradient**, **Rainbow**, **Chase**, **Pulse**, **Sparkle**, **LED strobe**, or **Audio Level** to see its preview and controls. The **Inspector** shows all effect properties, and edits stay in sync between both panels. You can also select a layer to edit its shared effect while viewing the layer properties in the Inspector. Use **View → Effect** if the panel is hidden.
-3. With the scene selected for editing, select a strip heading or one of its layers. Select an effect in the Library and use **+ Layer** to add it at the top of that strip's group. Use **LED strip** in the layer inspector to move a layer to another group.
+1. Choose **+ Look**, then **+ Scene**. Select the look and choose **Edit scenes** in **Editor** or in the look's right-click menu. Link available scenes, unlink scenes from the look, or use **Move up** and **Move down** to change the order. The last scene renders over earlier scenes. Choose **Apply** to save the relationship changes as one undoable edit. Unlinked scenes stay in the Library.
+2. Choose **+ Effect**, then set its name and type in **Editor**. Open the **Effect** tab for its live preview and controls. If the tab is hidden, restore it with **View → Effect**. Right-click a layer and choose **Edit Effect** to select its shared effect in the Library and open the Effect view.
+3. With the scene selected for editing, select a strip heading or one of its layers. Select an effect in the Library and use **+ Layer** to add it at the top of that strip's group. To move a layer to another group, select its row and change **LED strip** in **Editor**.
 4. Use the layer arrows to change the order within a strip. Studio draws the top layer over the layers below it. Each layer has an enabled state, a zero-based **StartLed**, a **LedCount** of zero to extend to the end of the strip, opacity from 0 to 1, and Normal, Add, Multiply, or Screen blending.
+
+Drag a Library effect onto a strip heading in **Scene** to add it at the top, or drop it above or below a row to place it there. Drag a Scene row to reorder it or move it to another strip. The row keeps its settings, and each drop is undoable.
 
 The project format and renderer also support ordered brightness, saturation, and hue filters. Editing those filter parameters currently requires editing the project JSON.
 
 ### Manage Library items
+
+Select a look, scene, effect, controller, or strip in the **Library**, or select a layer or strip heading in **Scene**. **Editor** opens a form for common fields, and **Inspector** shows the same object's properties in a grid. Changes in either view update both. Stop LED output before editing hardware settings.
 
 Right-click the **Looks**, **Scenes**, or **Effects** group to add an item to that group.
 

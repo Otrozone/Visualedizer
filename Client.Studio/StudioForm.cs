@@ -10,6 +10,7 @@ public sealed partial class StudioForm : Form
     private MainViewModel model = null!;
     private VideoPreview video = null!;
     private StudioDocking? docking;
+    private EditorView editor = null!;
     private EffectEditor effectEditor = null!;
     private readonly List<Cue> cues = [];
     private readonly Stopwatch demoClock = new();
@@ -28,6 +29,7 @@ public sealed partial class StudioForm : Form
         if (System.ComponentModel.LicenseManager.UsageMode == System.ComponentModel.LicenseUsageMode.Designtime) return;
 
         model = new MainViewModel(renderedFrames: () => Volatile.Read(ref frames));
+        editor = new EditorView();
         effectEditor = new EffectEditor();
         video = new VideoPreview { Dock = DockStyle.Fill };
         videoHost.Controls.Add(video);
@@ -110,8 +112,8 @@ public sealed partial class StudioForm : Form
     {
         var panes = new (Panel Pane, Label? Heading, string Caption)[]
         {
-            (libraryPane, libraryPaneHeading, "Library"), (layerPane, null, "Layers"),
-            (effectEditor, null, "Effect"), (inspectorPane, inspectorPaneHeading, "Inspector"),
+            (libraryPane, libraryPaneHeading, "Library"), (layerPane, null, "Scene"),
+            (editor, null, "Editor"), (inspectorPane, inspectorPaneHeading, "Inspector"), (effectEditor, null, "Effect"),
             (videoPane, videoPaneHeading, "Video Preview"),
             (outputPane, outputPaneHeading, "LED Output"), (timelinePane, timelinePaneHeading, "Timeline")
         };
@@ -219,11 +221,10 @@ public sealed partial class StudioForm : Form
         moveDownItem.Click += (_, _) => Edit(() => MoveLayer(1));
         removeLayerItem.Click += (_, _) => Edit(() => ChangeLayers(list => list.Where(l => l.Id != layerId).ToList()));
         WireLayerMenu();
+        WireSceneDrag();
         layers.SelectionChanged += (_, _) =>
         {
-            if (updating || layers.SelectedRows.Count == 0) return;
-            UpdateLayerSelection(layers.SelectedRows[0]);
-            InspectLayer();
+            if (layers.SelectedRows.Count > 0) SelectSceneRow(layers.SelectedRows[0]);
         };
         layers.CellFormatting += (_, e) =>
         {
@@ -233,25 +234,45 @@ public sealed partial class StudioForm : Form
         };
         layers.CellClick += (_, e) =>
         {
-            if (e.RowIndex >= 0 && inspector.SelectedObject is EffectInspector) InspectLayer();
+            if (e.RowIndex >= 0) SelectSceneRow(layers.Rows[e.RowIndex]);
         };
-        inspector.PropertyValueChanged += (_, _) => RefreshStudio(rebuildInspector: false);
+        inspector.PropertyValueChanged += (_, _) => RefreshAfterEdit();
         effectEditor.EffectChanged += (id, edit) => Edit(() => model.EditEffect(id, edit));
+        editor.PropertyEdited += () =>
+        {
+            // A text field may commit while focus is moving to a Library or Scene row.
+            if (IsHandleCreated) BeginInvoke(RefreshAfterEdit);
+            else RefreshAfterEdit();
+        };
     }
 
     private void WireLayerMenu()
     {
         var menu = new ContextMenuStrip();
+        var editEffect = new ToolStripMenuItem("Edit Effect");
         var makeIndependent = new ToolStripMenuItem("Make Independent");
-        menu.Items.Add(makeIndependent);
+        menu.Items.AddRange([editEffect, makeIndependent]);
         layers.Disposed += (_, _) => menu.Dispose();
 
         (Guid Scene, Guid Layer) target = default;
+        editEffect.Click += (_, _) =>
+        {
+            var effectId = model.Project.Scenes.FirstOrDefault(s => s.Id == target.Scene)?.Layers
+                .FirstOrDefault(l => l.Id == target.Layer)?.EffectId;
+            if (effectId is Guid id && library.Nodes.Find(id.ToString(), searchAllChildren: true).FirstOrDefault() is { } node)
+            {
+                if (library.SelectedNode == node)
+                    ActivateSelectedLibraryItem(node);
+                else
+                    library.SelectedNode = node;
+                docking?.ShowPane(StudioDocking.EffectId);
+            }
+        };
         makeIndependent.Click += (_, _) => Edit(() =>
         {
             model.MakeIndependent(target.Scene, target.Layer);
             layerId = target.Layer;
-            InspectLayer();
+            editorSceneSelection = (target.Scene, new Item("Layer", target.Layer));
         });
 
         layers.MouseUp += (_, e) =>
@@ -272,7 +293,7 @@ public sealed partial class StudioForm : Form
         {
             if (busy || sceneId is not Guid scene || row.Tag is not LayerRow { LayerId: Guid layer }) return false;
             target = (scene, layer);
-            makeIndependent.Enabled = model.Project.Scenes.FirstOrDefault(s => s.Id == scene)?.Layers
+            editEffect.Enabled = makeIndependent.Enabled = model.Project.Scenes.FirstOrDefault(s => s.Id == scene)?.Layers
                 .FirstOrDefault(l => l.Id == layer)?.EffectId is not null;
             menu.Show(layers, location);
             return true;
@@ -345,7 +366,7 @@ public sealed partial class StudioForm : Form
         cues.AddRange([new(0, a.Id), new(12, b.Id), new(32, a.Id)]);
     }
 
-    private void RefreshStudio(bool rebuildInspector = true)
+    private void RefreshStudio()
     {
         ApplyLiveInputSettings();
         if (sceneId is Guid scene && !model.Project.Scenes.Any(item => item.Id == scene))
@@ -358,7 +379,10 @@ public sealed partial class StudioForm : Form
         if (liveCollectionId is Guid liveLook && !model.Project.Collections.Any(item => item.Id == liveLook))
             liveCollectionId = null;
         RefreshTree();
-        RefreshLayers(rebuildInspector);
+        if (library.SelectedNode?.Tag is Item { Kind: "Look" } selectedLook)
+            ShowFirstScene(model.Project.Collections.Single(look => look.Id == selectedLook.Id));
+        RefreshLayers();
+        RefreshEditor();
         UpdateMarkers();
         UpdateProjectTitle();
     }
@@ -367,6 +391,10 @@ public sealed partial class StudioForm : Form
     private void RefreshTree(Item? preferred = null)
     {
         var old = preferred ?? library.SelectedNode?.Tag as Item;
+        var oldGroup = old is null ? library.SelectedNode?.Tag as string : null;
+        var collapsedDevices = library.Nodes["Device"]?.Nodes.Cast<TreeNode>()
+            .Where(node => !node.IsExpanded).Select(node => node.Name).ToHashSet() ?? [];
+        bool devicesExpanded = library.Nodes["Device"]?.IsExpanded ?? true;
         updating = true;
         library.BeginUpdate();
         try
@@ -375,30 +403,49 @@ public sealed partial class StudioForm : Form
             Populate("Looks", "Look", model.Project.Collections.Select(c => (c.Id, c.Name)));
             Populate("Scenes", "Scene", model.Project.Scenes.Select(s => (s.Id, s.Name)));
             Populate("Effects", "Effect", model.Project.Effects.Select(e => (e.Id, e.Name)));
-            Populate("Strips", "Strip", model.Project.Devices.SelectMany(d => d.Strips.Select(s => (s.Id, $"{d.Name} / {s.Name}"))));
+            var devices = AddGroup("Devices", "Device");
+            foreach (var device in model.Project.Devices)
+            {
+                var node = AddItem(devices, "Device", device.Id, device.Name);
+                foreach (var strip in device.Strips.OrderBy(strip => strip.HardwareIndex))
+                    AddItem(node, "Strip", strip.Id, strip.Name);
+                if (!collapsedDevices.Contains(node.Name)) node.Expand();
+            }
+            if (devicesExpanded) devices.Expand();
+
+            if (old is not null)
+                library.SelectedNode = library.Nodes.Find(old.Id.ToString(), searchAllChildren: true).FirstOrDefault();
+            else if (oldGroup is not null)
+                library.SelectedNode = library.Nodes[oldGroup];
         }
         finally { library.EndUpdate(); updating = false; }
 
         void Populate(string label, string kind, IEnumerable<(Guid Id, string Name)> entries)
         {
-            var group = library.Nodes.Add(label);
-            group.Tag = kind;
+            var group = AddGroup(label, kind);
             foreach (var (id, name) in entries)
-            {
-                var node = group.Nodes.Add(name);
-                node.Tag = new Item(kind, id);
-                if (old == (Item)node.Tag) library.SelectedNode = node;
-            }
+                AddItem(group, kind, id, name);
             group.Expand();
+        }
+
+        TreeNode AddGroup(string label, string kind)
+        {
+            var group = library.Nodes.Add(kind, label);
+            group.Tag = kind;
+            return group;
+        }
+
+        static TreeNode AddItem(TreeNode parent, string kind, Guid id, string name)
+        {
+            var node = parent.Nodes.Add(id.ToString(), name);
+            node.Tag = new Item(kind, id);
+            return node;
         }
     }
     private void SelectLibrary(bool activateLiveLook = true)
     {
-        if (library.SelectedNode?.Tag is not Item item)
-        {
-            InspectLayer();
-            return;
-        }
+        ActivateLibraryEditor();
+        if (library.SelectedNode?.Tag is not Item item) return;
         if (item.Kind == "Scene")
         {
             sceneId = item.Id;
@@ -409,13 +456,12 @@ public sealed partial class StudioForm : Form
         {
             collectionId = item.Id;
             if (activateLiveLook) liveCollectionId = item.Id;
-            sceneId = model.Project.Collections.Single(c => c.Id == item.Id).SceneIds.FirstOrDefault();
+            ShowFirstScene(model.Project.Collections.Single(c => c.Id == item.Id));
             layerId = null;
             RefreshLayers();
             status.Text = liveMode.Checked ? $"Live look: {library.SelectedNode.Text}"
                 : $"Selected look: {library.SelectedNode.Text}  |  Add a cue to place it on the timeline.";
         }
-        if (item.Kind == "Effect") InspectEffect(item.Id);
         if (item.Kind == "Strip")
         {
             stripId = item.Id;
@@ -424,7 +470,15 @@ public sealed partial class StudioForm : Form
         }
     }
 
-    private void RefreshLayers(bool rebuildInspector = true)
+    private void ShowFirstScene(SceneCollection look)
+    {
+        Guid? firstSceneId = look.SceneIds.Count > 0 ? look.SceneIds[0] : null;
+        if (sceneId == firstSceneId) return;
+        sceneId = firstSceneId;
+        layerId = null;
+    }
+
+    private void RefreshLayers()
     {
         var scene = model.Project.Scenes.FirstOrDefault(s => s.Id == sceneId);
         var strips = StripChoice.FromEnabledStrips(model.Project.Devices);
@@ -462,15 +516,6 @@ public sealed partial class StudioForm : Form
             UpdateLayerSelection(selected);
         }
         finally { updating = false; }
-        if (!rebuildInspector && (inspector.SelectedObject is not LayerInspector layerInspector || layerInspector.Current.Id == layerId))
-        {
-            ShowEffectInEditor();
-            return;
-        }
-        if (inspector.SelectedObject is not LayerInspector && library.SelectedNode?.Tag is Item { Kind: "Effect" } item)
-            InspectEffect(item.Id);
-        else
-            InspectLayer(strips);
     }
 
     private void UpdateLayerSelection(DataGridViewRow? row)
@@ -492,38 +537,6 @@ public sealed partial class StudioForm : Form
         }
     }
 
-    private void InspectLayer(StripChoice[]? strips = null)
-    {
-        var layer = model.Project.Scenes.FirstOrDefault(s => s.Id == sceneId)?.Layers.FirstOrDefault(l => l.Id == layerId);
-        var selectedScene = sceneId;
-        inspector.SelectedObject = layer is null || selectedScene is null ? null
-            : new LayerInspector(layer, strips ?? StripChoice.FromEnabledStrips(model.Project.Devices), model.Project.Effects,
-                edit => model.EditLayer(selectedScene.Value, layer.Id, edit));
-        ShowEffectInEditor();
-    }
-    private void InspectEffect(Guid id)
-    {
-        var effect = model.Project.Effects.FirstOrDefault(e => e.Id == id);
-        if (effect is not null && inspector.SelectedObject is EffectInspector selected && selected.Id == id)
-        {
-            selected.Update(effect);
-            inspector.Refresh();
-        }
-        else
-            inspector.SelectedObject = effect is null ? null : new EffectInspector(effect, edit => model.EditEffect(id, edit));
-        ShowEffectInEditor();
-    }
-
-    private void ShowEffectInEditor()
-    {
-        Guid? id = inspector.SelectedObject switch
-        {
-            EffectInspector effect => effect.Id,
-            LayerInspector layer => layer.Current.EffectId,
-            _ => null
-        };
-        effectEditor.ShowEffect(model.Project.Effects.FirstOrDefault(effect => effect.Id == id));
-    }
     private void ChangeLayers(Func<List<EffectLayer>, List<EffectLayer>> update)
     {
         if (sceneId is not Guid id) throw new ProjectValidationException("Select a scene first.");
@@ -535,10 +548,14 @@ public sealed partial class StudioForm : Form
         var effect = library.SelectedNode?.Tag is Item { Kind: "Effect" } item
             ? model.Project.Effects.FirstOrDefault(e => e.Id == item.Id) : model.Project.Effects.FirstOrDefault();
         if (effect is null) throw new ProjectValidationException("Create an effect first.");
-        var layer = new EffectLayer { Id = Guid.NewGuid(), Name = effect.Name, StripId = target, EffectId = effect.Id };
+        var layer = CreateEffectLayer(effect, target, Guid.NewGuid());
         ChangeLayers(list => [layer, .. list]);
         layerId = layer.Id;
     }
+
+    private static EffectLayer CreateEffectLayer(EffectDefinition effect, Guid strip, Guid id) =>
+        new() { Id = id, Name = effect.Name, StripId = strip, EffectId = effect.Id };
+
     private void MoveLayer(int offset) => ChangeLayers(list =>
     {
         var index = list.FindIndex(l => l.Id == layerId);
@@ -581,6 +598,12 @@ public sealed partial class StudioForm : Form
     private void RenderPreview()
     {
         var project = model.Project;
+        // The frame loop feeds both the Studio preview and any active LED output.
+        if (!busy && effectEditor.ColorDraft is { } draft)
+            project = project with
+            {
+                Effects = project.Effects.Select(effect => effect == draft.Original ? draft.Preview : effect).ToList()
+            };
         var input = liveMode.Checked ? liveInput : GetPlayerRenderInput();
         effectEditor.SetAudioLevels(input.Audio);
         if (liveMode.Checked)
@@ -675,8 +698,14 @@ public sealed partial class StudioForm : Form
     private void Edit(Action action)
     {
         if (busy) return;
-        try { action(); RefreshStudio(); status.Text = model.IsDirty ? "Unsaved project changes" : "Project ready"; }
+        try { action(); RefreshAfterEdit(); }
         catch (ProjectValidationException ex) { status.Text = ex.Message; }
+    }
+
+    private void RefreshAfterEdit()
+    {
+        RefreshStudio();
+        status.Text = model.IsDirty ? "Unsaved project changes" : "Project ready";
     }
     private bool ConfirmDiscard() => !model.IsDirty || MessageBox.Show(this, "Discard unsaved project changes?", Text,
         MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
@@ -698,6 +727,7 @@ public sealed partial class StudioForm : Form
             sceneId = model.Project.Scenes.FirstOrDefault()?.Id;
             liveCollectionId = collectionId = model.Project.ActiveCollectionId ?? model.Project.Collections.FirstOrDefault()?.Id;
             stripId = layerId = null;
+            editorSceneSelection = null;
             RefreshStudio();
         }, fileOperation: true);
     private async Task<bool> ConfirmExitAsync()
@@ -746,6 +776,8 @@ public sealed partial class StudioForm : Form
     {
         busy = true;
         Enabled = false;
+        editor.Enabled = false;
+        inspector.Enabled = false;
         effectEditor.Enabled = false;
         try
         {
@@ -760,9 +792,11 @@ public sealed partial class StudioForm : Form
         }
         finally
         {
-            effectEditor.Enabled = true;
             Enabled = true;
             busy = false;
+            RefreshEditor();
+            editor.Enabled = true;
+            effectEditor.Enabled = true;
             UpdateOutputButton();
         }
     }

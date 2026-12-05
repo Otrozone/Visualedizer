@@ -12,7 +12,7 @@ partial class StudioForm
     private Timeline timeline = null!;
     private Panel videoHost = null!;
     private Label videoPlaceholder = null!;
-    private Panel output = null!;
+    private LedOutputPreview output = null!;
     private StatusStrip transport = null!;
     private ToolStripStatusLabel status = null!;
     private ToolStripStatusLabel time = null!;
@@ -89,7 +89,7 @@ partial class StudioForm
         videoHost.Name = "videoHost";
         videoPlaceholder = new Label();
         videoPlaceholder.Name = "videoPlaceholder";
-        output = new Panel();
+        output = new LedOutputPreview();
         output.Name = "output";
         transport = new StatusStrip();
         transport.Name = "transport";

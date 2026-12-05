@@ -184,27 +184,27 @@ internal sealed class DeviceEditor : Form
         DialogResult = DialogResult.OK;
         Close();
     }
+}
 
-    private sealed class DeviceProperties(Func<Device> get, Action<Func<Device, Device>> change)
-    {
-        [Category("Device")] public string Name { get => get().Name; set => change(d => d with { Name = value.Trim() }); }
-        [Category("Connection"), Description("Hostname or IP address. Leave blank for preview-only use.")]
-        public string Host { get => get().Host; set => change(d => d with { Host = value.Trim() }); }
-        [Category("Connection"), DisplayName("HTTP port")] public int HttpPort { get => get().HttpPort; set => change(d => d with { HttpPort = value }); }
-        [Category("Connection"), DisplayName("WebSocket port")] public int WebSocketPort { get => get().WebSocketPort; set => change(d => d with { WebSocketPort = value }); }
-    }
+internal sealed class DeviceProperties(Func<Device> get, Action<Func<Device, Device>> change)
+{
+    [Category("Device")] public string Name { get => get().Name; set => change(d => d with { Name = value.Trim() }); }
+    [Category("Connection"), Description("Hostname or IP address. Leave blank for preview-only use.")]
+    public string Host { get => get().Host; set => change(d => d with { Host = value.Trim() }); }
+    [Category("Connection"), DisplayName("HTTP port")] public int HttpPort { get => get().HttpPort; set => change(d => d with { HttpPort = value }); }
+    [Category("Connection"), DisplayName("WebSocket port")] public int WebSocketPort { get => get().WebSocketPort; set => change(d => d with { WebSocketPort = value }); }
+}
 
-    private sealed class StripProperties(Func<LedStrip> get, Action<Func<LedStrip, LedStrip>> change)
+internal sealed class StripProperties(Func<LedStrip> get, Action<Func<LedStrip, LedStrip>> change)
+{
+    [Category("Strip")] public string Name { get => get().Name; set => change(s => s with { Name = value.Trim() }); }
+    [Category("Strip")] public bool Enabled { get => get().Enabled; set => change(s => s with { Enabled = value }); }
+    [Category("Strip"), DisplayName("LED count")] public int LedCount { get => get().LedCount; set => change(s => s with { LedCount = value }); }
+    [Category("Strip"), DisplayName("Hardware index")] public int HardwareIndex => get().HardwareIndex;
+    [Category("Strip"), DisplayName("Base color")]
+    public Color BaseColor
     {
-        [Category("Strip")] public string Name { get => get().Name; set => change(s => s with { Name = value.Trim() }); }
-        [Category("Strip")] public bool Enabled { get => get().Enabled; set => change(s => s with { Enabled = value }); }
-        [Category("Strip"), DisplayName("LED count")] public int LedCount { get => get().LedCount; set => change(s => s with { LedCount = value }); }
-        [Category("Strip"), DisplayName("Hardware index")] public int HardwareIndex => get().HardwareIndex;
-        [Category("Strip"), DisplayName("Base color")]
-        public Color BaseColor
-        {
-            get { var color = get().Color; return Color.FromArgb(color.R, color.G, color.B); }
-            set => change(s => s with { Color = new RgbColor(value.R, value.G, value.B) });
-        }
+        get { var color = get().Color; return Color.FromArgb(color.R, color.G, color.B); }
+        set => change(s => s with { Color = new RgbColor(value.R, value.G, value.B) });
     }
 }

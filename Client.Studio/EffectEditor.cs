@@ -22,9 +22,9 @@ internal sealed class EffectEditor : Panel
     };
     private readonly Label effectName = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ComboBox kind = new() { DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly Button primary = new() { FlatStyle = FlatStyle.Flat, AutoSize = true };
-    private readonly Button secondary = new() { FlatStyle = FlatStyle.Flat, AutoSize = true };
-    private readonly Button background = new() { FlatStyle = FlatStyle.Flat, AutoSize = true };
+    private readonly HsvColorPicker primary = new();
+    private readonly HsvColorPicker secondary = new();
+    private readonly HsvColorPicker background = new();
     private readonly ComboBox audioSource = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox audioDirection = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox audioFillStyle = new() { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -46,6 +46,8 @@ internal sealed class EffectEditor : Panel
     private bool syncing;
 
     public event Action<Guid, Func<EffectDefinition, EffectDefinition>>? EffectChanged;
+
+    public (EffectDefinition Original, EffectDefinition Preview)? ColorDraft { get; private set; }
 
     public EffectEditor()
     {
@@ -73,12 +75,7 @@ internal sealed class EffectEditor : Panel
         fields.Visible = false;
 
         foreach (var value in Enum.GetValues<EffectKind>())
-            kind.Items.Add(value switch
-            {
-                EffectKind.LedStrobe => "LED strobe",
-                EffectKind.AudioLevel => "Audio Level",
-                _ => value.ToString()
-            });
+            kind.Items.Add(KindLabel(value));
         audioSource.Items.AddRange(["RMS", "Bass", "Mid", "Treble"]);
         audioDirection.Items.AddRange(["Start to end", "End to start", "Mid to out"]);
         audioFillStyle.Items.AddRange(["Solid", "Gradient", "Rainbow"]);
@@ -90,9 +87,9 @@ internal sealed class EffectEditor : Panel
             Change(effect => effect with { AudioLevelDirection = (AudioLevelDirection)audioDirection.SelectedIndex });
         audioFillStyle.SelectedIndexChanged += (_, _) =>
             Change(effect => effect with { AudioLevelFillStyle = (AudioLevelFillStyle)audioFillStyle.SelectedIndex });
-        primary.Click += (_, _) => ChooseColor(effect => effect.Color, (effect, color) => effect with { Color = color });
-        secondary.Click += (_, _) => ChooseColor(effect => effect.SecondaryColor, (effect, color) => effect with { SecondaryColor = color });
-        background.Click += (_, _) => ChooseColor(effect => effect.AudioLevelBackground,
+        WireColor(primary, effect => effect.Color, (effect, color) => effect with { Color = color });
+        WireColor(secondary, effect => effect.SecondaryColor, (effect, color) => effect with { SecondaryColor = color });
+        WireColor(background, effect => effect.AudioLevelBackground,
             (effect, color) => effect with { AudioLevelBackground = color });
         WireNumber(speed, (effect, value) => effect with { Speed = (double)value });
         WireNumber(width, (effect, value) => effect with { Width = (double)(value / 100) });
@@ -107,11 +104,21 @@ internal sealed class EffectEditor : Panel
         preview.VisibleChanged += (_, _) => UpdatePreviewAnimation();
     }
 
+    internal static string KindLabel(EffectKind kind) => kind switch
+    {
+        EffectKind.LedStrobe => "LED strobe",
+        EffectKind.AudioLevel => "Audio Level",
+        _ => kind.ToString()
+    };
+
     public void ShowEffect(EffectDefinition? effect)
     {
         if (effect == current) return;
-        if (effect?.Id != current?.Id || effect?.Kind != current?.Kind)
-            AutoScrollPosition = Point.Empty;
+        bool sameEffect = effect?.Id == current?.Id && effect?.Kind == current?.Kind;
+        primary.CancelDrag();
+        secondary.CancelDrag();
+        background.CancelDrag();
+        if (!sameEffect) AutoScrollPosition = Point.Empty;
         current = effect;
         syncing = true;
         fields.SuspendLayout();
@@ -128,9 +135,9 @@ internal sealed class EffectEditor : Panel
             width.Value = (decimal)effect.Width * 100;
             seed.Value = effect.Seed;
             reverse.Checked = effect.Reverse;
-            SetSwatch(primary, effect.Color);
-            SetSwatch(secondary, effect.SecondaryColor);
-            SetSwatch(background, effect.AudioLevelBackground);
+            primary.ShowColor(effect.Color, sameEffect);
+            secondary.ShowColor(effect.SecondaryColor, sameEffect);
+            background.ShowColor(effect.AudioLevelBackground, sameEffect);
             audioSource.SelectedIndex = (int)effect.AudioLevelSource;
             audioDirection.SelectedIndex = (int)effect.AudioLevelDirection;
             audioFillStyle.SelectedIndex = (int)effect.AudioLevelFillStyle;
@@ -152,7 +159,8 @@ internal sealed class EffectEditor : Panel
                 EffectKind.Sparkle => "Spark color",
                 EffectKind.LedStrobe => "Flash color",
                 _ => "Color"
-            }, type != EffectKind.Rainbow && (!audioLevel || effect.AudioLevelFillStyle != AudioLevelFillStyle.Rainbow));
+            }, type != EffectKind.Rainbow &&
+                (!audioLevel || effect.AudioLevelFillStyle != AudioLevelFillStyle.Rainbow));
             ShowRow(secondaryLabel, secondary, gradient ? "End color" : type switch
             {
                 EffectKind.Pulse => "Low color",
@@ -169,8 +177,29 @@ internal sealed class EffectEditor : Panel
         {
             fields.ResumeLayout(true);
             syncing = false;
+            PerformLayout();
             SetPreviewEffect(effect);
         }
+    }
+
+    protected override void OnLayout(LayoutEventArgs levent)
+    {
+        int width = 0;
+        if (current is not null && (primary.Visible || secondary.Visible || background.Visible))
+        {
+            int captionWidth = fields.Controls.OfType<Label>().Where(label => label.Visible)
+                .Max(label => label.PreferredWidth + label.Margin.Horizontal);
+            width = fields.Padding.Horizontal + captionWidth + primary.MinimumRowWidth + primary.Margin.Horizontal;
+        }
+        if (AutoScrollMinSize.Width != width)
+            AutoScrollMinSize = new Size(width, 0);
+        base.OnLayout(levent);
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (Visible) PerformLayout();
     }
 
     public void SetAudioLevels(AudioLevels levels)
@@ -226,12 +255,21 @@ internal sealed class EffectEditor : Panel
         input.Validated += (_, _) => SetPreviewEffect(current);
     }
 
-    private static void SetSwatch(Button button, RgbColor rgb)
+    private void WireColor(HsvColorPicker picker, Func<EffectDefinition, RgbColor> getColor,
+        Func<EffectDefinition, RgbColor, EffectDefinition> setColor)
     {
-        button.BackColor = Color.FromArgb(rgb.R, rgb.G, rgb.B);
-        double luminance = 0.299 * rgb.R + 0.587 * rgb.G + 0.114 * rgb.B;
-        button.ForeColor = luminance >= 128 ? Color.Black : Color.White;
-        button.Text = $"#{rgb.R:X2}{rgb.G:X2}{rgb.B:X2}";
+        picker.HexButton.Click += (_, _) => ChooseColor(getColor, setColor);
+        picker.DraftChanged += () =>
+        {
+            ColorDraft = current is { } effect && picker.DraftColor is { } color && color != getColor(effect)
+                ? (effect, setColor(effect, color)) : null;
+            SetPreviewEffect(ColorDraft?.Preview ?? current);
+        };
+        picker.ColorCommitted += color =>
+        {
+            Change(effect => setColor(effect, color));
+            if (current is { } effect) picker.ShowColor(getColor(effect), sameEffect: true);
+        };
     }
 
     private void ChooseColor(Func<EffectDefinition, RgbColor> getColor,
@@ -240,7 +278,7 @@ internal sealed class EffectEditor : Panel
         if (current is not { } effect) return;
         var rgb = getColor(effect);
         using var picker = new ColorDialog { Color = Color.FromArgb(rgb.R, rgb.G, rgb.B), FullOpen = true };
-        if (picker.ShowDialog(this) != DialogResult.OK || current?.Id != effect.Id) return;
+        if (picker.ShowDialog(this) != DialogResult.OK || current?.Id != effect.Id || current.Kind != effect.Kind) return;
         var selected = new RgbColor(picker.Color.R, picker.Color.G, picker.Color.B);
         Change(e => setColor(e, selected));
     }

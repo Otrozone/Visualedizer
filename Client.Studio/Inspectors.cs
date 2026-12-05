@@ -4,12 +4,32 @@ using Visualedizer.Core;
 
 namespace Visualedizer.WinForms;
 
+internal class NameProperties(Func<string> getName, Action<string> changeName)
+{
+    [Category("General")]
+    public string Name { get => getName(); set => changeName(value.Trim()); }
+}
+
+internal sealed class LookProperties(Func<string> getName, Action<string> changeName, Action editScenes)
+    : NameProperties(getName, changeName)
+{
+    internal void EditScenes() => editScenes();
+}
+
 internal sealed class LayerInspector(EffectLayer layer, StripChoice[] strips, IReadOnlyList<EffectDefinition> effects,
     Action<Func<EffectLayer, EffectLayer>> edit)
 {
     internal EffectLayer Current { get; private set; } = layer;
-    internal StripChoice[] Strips { get; } = strips;
-    internal EffectChoice[] Effects { get; } = EffectChoice.FromEffects(effects);
+    internal StripChoice[] Strips { get; private set; } = strips;
+    internal EffectChoice[] Effects { get; private set; } = EffectChoice.FromEffects(effects);
+
+    internal void Update(EffectLayer layer, StripChoice[] strips, IReadOnlyList<EffectDefinition> effects)
+    {
+        Current = layer;
+        Strips = strips;
+        Effects = EffectChoice.FromEffects(effects);
+    }
+
     [Category("Layer")] public string Name { get => Current.Name; set => Change(l => l with { Name = value }); }
     [Category("Layer")] public bool Enabled { get => Current.Enabled; set => Change(l => l with { Enabled = value }); }
     [Category("Layer"), Description("The shared effect assigned to this layer."), TypeConverter(typeof(EffectChoiceConverter))]
@@ -157,7 +177,6 @@ internal sealed class EffectChoiceConverter : TypeConverter
 internal sealed class EffectInspector(EffectDefinition effect, Action<Func<EffectDefinition, EffectDefinition>> edit)
 {
     private EffectDefinition current = effect;
-    internal Guid Id => current.Id;
     internal void Update(EffectDefinition value) => current = value;
     [Category("Effect")] public string Name { get => current.Name; set => Change(e => e with { Name = value }); }
     [Category("Effect")] public EffectKind Kind { get => current.Kind; set => Change(e => e with { Kind = value }); }
