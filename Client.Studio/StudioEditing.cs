@@ -19,7 +19,82 @@ public sealed partial class MainViewModel
     public void EditEffect(Guid id, Func<EffectDefinition, EffectDefinition> edit) => Edit(p => p with { Effects = p.Effects.Select(e => e.Id == id ? edit(e) : e).ToList() });
     public void EditScene(Guid id, Func<Scene, Scene> edit) => Edit(p => p with { Scenes = p.Scenes.Select(s => s.Id == id ? edit(s) : s).ToList() });
     public void EditLayer(Guid sceneId, Guid layerId, Func<EffectLayer, EffectLayer> edit) => EditScene(sceneId, s => s with { Layers = s.Layers.Select(l => l.Id == layerId ? edit(l) : l).ToList() });
-    public void EditCue(Guid cueId, Func<Cue, Cue> edit) => Edit(p => p with { Cues = p.Cues.Select(cue => cue.Id == cueId ? edit(cue) : cue).ToList() });
+    public void EditCues(Guid? entryId, Func<List<Cue>, List<Cue>> edit) => Edit(p => entryId is null
+        ? p with { DemoCues = edit(p.DemoCues) }
+        : p with { Playlist = p.Playlist.Select(entry => entry.Id == entryId ? entry with { Cues = edit(entry.Cues) } : entry).ToList() });
+
+    public void EditCue(Guid? entryId, Guid cueId, Func<Cue, Cue> edit) =>
+        EditCues(entryId, cues => cues.Select(cue => cue.Id == cueId ? edit(cue) : cue).ToList());
+
+    internal Guid? ImportMedia(IEnumerable<string> paths, bool addToPlaylist)
+    {
+        Guid? firstEntry = null;
+        Edit(p =>
+        {
+            var sources = p.MediaSources.ToDictionary(source => source.Path, StringComparer.OrdinalIgnoreCase);
+            foreach (var path in paths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!sources.TryGetValue(path, out var source))
+                {
+                    source = new(Guid.NewGuid(), path);
+                    sources.Add(path, source);
+                    p.MediaSources.Add(source);
+                }
+                if (addToPlaylist)
+                {
+                    var entry = new PlaylistEntry(Guid.NewGuid(), source.Id);
+                    firstEntry ??= entry.Id;
+                    p.Playlist.Add(entry);
+                }
+            }
+            return p;
+        });
+        return firstEntry;
+    }
+
+    internal Guid AppendMedia(Guid sourceId)
+    {
+        var entry = new PlaylistEntry(Guid.NewGuid(), sourceId);
+        Edit(p => p with { Playlist = [.. p.Playlist, entry] });
+        return entry.Id;
+    }
+
+    internal void RelinkMedia(Guid sourceId, string path)
+    {
+        path = Path.GetFullPath(path);
+        Edit(p =>
+        {
+            var existing = p.MediaSources.FirstOrDefault(source => source.Id != sourceId &&
+                StringComparer.OrdinalIgnoreCase.Equals(source.Path, path));
+            if (existing is null)
+                return p with { MediaSources = p.MediaSources.Select(source => source.Id == sourceId ? source with { Path = path } : source).ToList() };
+
+            return p with
+            {
+                MediaSources = p.MediaSources.Where(source => source.Id != sourceId).ToList(),
+                Playlist = p.Playlist.Select(entry => entry.MediaId == sourceId ? entry with { MediaId = existing.Id } : entry).ToList()
+            };
+        });
+    }
+
+    internal void RemoveMedia(Guid sourceId) => Edit(p =>
+    {
+        if (p.Playlist.Any(entry => entry.MediaId == sourceId))
+            throw new ProjectValidationException("Remove this file's playlist entries before removing it from the Library.");
+        return p with { MediaSources = p.MediaSources.Where(source => source.Id != sourceId).ToList() };
+    });
+
+    internal void RemovePlaylistEntry(Guid entryId) =>
+        Edit(p => p with { Playlist = p.Playlist.Where(entry => entry.Id != entryId).ToList() });
+
+    internal void MovePlaylistEntry(Guid entryId, int offset) => Edit(p =>
+    {
+        var index = p.Playlist.FindIndex(entry => entry.Id == entryId);
+        var next = index + offset;
+        if (index >= 0 && next >= 0 && next < p.Playlist.Count)
+            (p.Playlist[index], p.Playlist[next]) = (p.Playlist[next], p.Playlist[index]);
+        return p;
+    });
 
     public Guid DuplicateEffect(Guid id)
     {
@@ -59,7 +134,8 @@ public sealed partial class MainViewModel
     public void RemoveScene(Guid id) => Edit(p => p with
     {
         Scenes = p.Scenes.Where(scene => scene.Id != id).ToList(),
-        Cues = p.Cues.Where(cue => cue.SceneId != id).ToList(),
+        DemoCues = p.DemoCues.Where(cue => cue.SceneId != id).ToList(),
+        Playlist = p.Playlist.Select(entry => entry with { Cues = entry.Cues.Where(cue => cue.SceneId != id).ToList() }).ToList(),
         ActiveSceneId = p.ActiveSceneId == id ? null : p.ActiveSceneId,
         DefaultLiveSceneId = p.DefaultLiveSceneId == id ? null : p.DefaultLiveSceneId
     });

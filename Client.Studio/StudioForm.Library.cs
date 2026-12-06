@@ -16,7 +16,11 @@ public sealed partial class StudioForm
         var rename = new ToolStripMenuItem("Rename") { ShortcutKeyDisplayString = "F2" };
         var duplicate = new ToolStripMenuItem("Duplicate");
         var delete = new ToolStripMenuItem("Delete") { ShortcutKeyDisplayString = "Del" };
-        menu.Items.AddRange([add, rename, duplicate, delete]);
+        var import = new ToolStripMenuItem("Import Media…");
+        var append = new ToolStripMenuItem("Add to Playlist");
+        var relink = new ToolStripMenuItem("Relink…");
+        var removeMedia = new ToolStripMenuItem("Remove from Library");
+        menu.Items.AddRange([add, rename, duplicate, delete, import, append, relink, removeMedia]);
         library.Disposed += (_, _) => menu.Dispose();
 
         TreeNode? menuNode = null;
@@ -32,6 +36,19 @@ public sealed partial class StudioForm
         };
         duplicate.Click += (_, _) => DuplicateLibraryItem(menuNode);
         delete.Click += (_, _) => DeleteLibraryItem(menuNode);
+        import.Click += (_, _) => ImportMedia(addToPlaylist: false);
+        append.Click += (_, _) =>
+        {
+            if (menuNode?.Tag is Item { Kind: "Media" } item) AddMediaToPlaylist(item.Id);
+        };
+        relink.Click += (_, _) =>
+        {
+            if (menuNode?.Tag is Item { Kind: "Media" } item) RelinkMedia(item.Id);
+        };
+        removeMedia.Click += (_, _) =>
+        {
+            if (menuNode?.Tag is Item { Kind: "Media" } item) Edit(() => model.RemoveMedia(item.Id));
+        };
         library.NodeMouseClick += (_, e) =>
         {
             if (e.Node is not { } node) return;
@@ -71,11 +88,17 @@ public sealed partial class StudioForm
             if (busy) return false;
             var kind = GetAddableKind(node);
             bool manage = IsManageable(node);
-            if (kind is null && !manage) return false;
+            bool mediaGroup = node.Tag is "Media";
+            var source = node.Tag as Item;
+            bool media = source?.Kind == "Media";
+            if (kind is null && !manage && !mediaGroup && !media) return false;
 
             add.Available = kind is not null;
             add.Text = $"Add {kind}";
             rename.Available = duplicate.Available = delete.Available = manage;
+            import.Available = mediaGroup;
+            append.Available = relink.Available = removeMedia.Available = media;
+            removeMedia.Enabled = media && !model.Project.Playlist.Any(entry => entry.MediaId == source!.Id);
             menuNode = node;
             menu.Show(library, location);
             return true;
@@ -102,7 +125,7 @@ public sealed partial class StudioForm
     private bool ActivateSelectedLibraryItem(TreeNode node)
     {
         if (busy) return false;
-        bool restoredEditor = editorSceneSelection is not null || editorCueId is not null;
+        bool restoredEditor = editorSceneSelection is not null || editorCueId is not null || editorTrackId is not null;
         if (restoredEditor) ActivateLibraryEditor();
         if (node.Tag is not Item item) return restoredEditor;
         if (item.Kind == "Effect") return true;
@@ -201,7 +224,8 @@ public sealed partial class StudioForm
         }
 
         string message = $"Delete {item.Kind.ToLowerInvariant()} ‘{node.Text}’?";
-        if (item.Kind == "Scene" && model.Project.Cues.Any(cue => cue.SceneId == item.Id))
+        if (item.Kind == "Scene" && model.Project.DemoCues.Concat(model.Project.Playlist.SelectMany(entry => entry.Cues))
+            .Any(cue => cue.SceneId == item.Id))
             message += "\n\nIts timeline cues will be removed. Undo restores the scene and its cues.";
         if (MessageBox.Show(library.FindForm() ?? this, message, "Delete Library item", MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;

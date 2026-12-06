@@ -6,9 +6,12 @@ public static class SceneRenderer
 {
     private static readonly IEffectRenderer effectRenderer = new BasicEffectRenderer();
     public static IReadOnlyList<DeviceFrame> Render(StudioProject project) => Render(project, TimeSpan.Zero);
-    public static IReadOnlyList<DeviceFrame> RenderTimeline(StudioProject project, double position, ReactiveInput input = default)
+    public static IReadOnlyList<DeviceFrame> RenderTimeline(StudioProject project, double position, ReactiveInput input = default) =>
+        RenderTimeline(project, project.DemoCues, position, input);
+
+    public static IReadOnlyList<DeviceFrame> RenderTimeline(StudioProject project, IReadOnlyList<Cue> cues, double position, ReactiveInput input)
     {
-        var cue = CueScheduler.Evaluate(project.Cues, position);
+        var cue = CueScheduler.Evaluate(cues, position);
         return cue is null
             ? SolidColorRenderer.RenderBlack(project)
             : Render(project with { ActiveSceneId = cue.SceneId }, TimeSpan.FromSeconds(position - cue.Time), input);

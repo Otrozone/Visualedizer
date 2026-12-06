@@ -53,6 +53,7 @@ public sealed partial class StudioForm : Form
             SetLiveMode(true);
         };
         WireLibraryAndLayers();
+        WirePlaylist();
         WireTimeline();
         WireInputModes();
         WireThemes();
@@ -60,7 +61,7 @@ public sealed partial class StudioForm : Form
         RefreshStudio(sceneId is Guid initialScene ? new Item("Scene", initialScene) : null);
         video.TransportChanged += MediaChanged;
         video.InputChanged += input => rawPlayerInput = input;
-        video.MediaSelected += SelectPlayerMedia;
+        video.OpenRequested += () => ImportMedia(addToPlaylist: true, open: true);
         output.Paint += PaintOutput;
         timer.Tick += (_, _) => Tick();
         Shown += async (_, _) =>
@@ -113,7 +114,7 @@ public sealed partial class StudioForm : Form
     {
         var panes = new (Panel Pane, Label? Heading, string Caption)[]
         {
-            (libraryPane, libraryPaneHeading, "Library"), (layerPane, null, "Scene"),
+            (libraryPane, libraryPaneHeading, "Library"), (playlistPane, null, "Playlist"), (layerPane, null, "Scene"),
             (editor, null, "Editor"), (inspectorPane, inspectorPaneHeading, "Inspector"), (effectEditor, null, "Effect"),
             (videoPane, videoPaneHeading, "Video Preview"),
             (outputPane, outputPaneHeading, "LED Output"), (timelinePane, timelinePaneHeading, "Timeline")
@@ -314,14 +315,11 @@ public sealed partial class StudioForm : Form
         removeCueItem.Click += (_, _) =>
         {
             if (timeline.Selected is { } cue)
-                Edit(() => model.Edit(project => project with
-                {
-                    Cues = project.Cues.Where(item => item.Id != cue.Id).ToList()
-                }));
+                Edit(() => model.EditCues(loadedTrackId, cues => cues.Where(item => item.Id != cue.Id).ToList()));
         };
         timeline.SeekRequested += Seek;
         timeline.CueSelected += SelectTimelineCue;
-        timeline.CueChanged += cue => Edit(() => model.EditCue(cue.Id, current => current with
+        timeline.CueChanged += cue => Edit(() => model.EditCue(loadedTrackId, cue.Id, current => current with
         {
             Time = cue.Time,
             EndTime = cue.EndTime
@@ -330,7 +328,7 @@ public sealed partial class StudioForm : Form
 
     private void AddTimelineCue(bool hasDuration)
     {
-        if (busy) return;
+        if (busy || (loadedTrackId is not null && !mediaLoaded)) return;
         if (sceneId is not Guid id) { status.Text = "Select a scene in the Library first."; return; }
 
         double? endTime = hasDuration ? Math.Min(position + 5, mediaLoaded ? duration : Math.BitDecrement(TimeSpan.MaxValue.TotalSeconds)) : null;
@@ -343,7 +341,7 @@ public sealed partial class StudioForm : Form
         var cue = new Cue(Guid.NewGuid(), position, id) { EndTime = endTime };
         Edit(() =>
         {
-            model.Edit(project => project with { Cues = [.. project.Cues, cue] });
+            model.EditCues(loadedTrackId, cues => [.. cues, cue]);
             SelectTimelineCue(cue);
         });
     }
@@ -359,6 +357,7 @@ public sealed partial class StudioForm : Form
         }
 
         editorCueId = cue.Id;
+        editorTrackId = null;
         editorSceneSelection = null;
         if (library.Nodes["Scene"]?.Nodes[cue.SceneId.ToString()] is { } node)
         {
@@ -407,7 +406,7 @@ public sealed partial class StudioForm : Form
         {
             Name = "Studio demo", Effects = [..effects], Scenes = [warm, spectrum, reactive],
             ActiveSceneId = warm.Id, LiveInput = defaultLiveInput,
-            Cues = [new(Guid.NewGuid(), 0, warm.Id), new(Guid.NewGuid(), 12, spectrum.Id), new(Guid.NewGuid(), 32, warm.Id)]
+            DemoCues = [new(Guid.NewGuid(), 0, warm.Id), new(Guid.NewGuid(), 12, spectrum.Id), new(Guid.NewGuid(), 32, warm.Id)]
         });
         liveSceneId = sceneId = warm.Id;
     }
@@ -416,7 +415,8 @@ public sealed partial class StudioForm : Form
     {
         ApplyLiveInputSettings();
         SyncPlayerMedia();
-        var cue = model.Project.Cues.FirstOrDefault(cue => cue.Id == editorCueId);
+        RefreshPlaylist();
+        var cue = TimelineCues.FirstOrDefault(cue => cue.Id == editorCueId);
         if (cue is not null)
         {
             ShowCueScene(cue);
@@ -452,6 +452,7 @@ public sealed partial class StudioForm : Form
             library.Nodes.Clear();
             Populate("Scenes", "Scene", model.Project.Scenes.Select(s => (s.Id, s.Name)));
             Populate("Effects", "Effect", model.Project.Effects.Select(e => (e.Id, e.Name)));
+            Populate("Media", "Media", model.Project.MediaSources.Select(source => (source.Id, Path.GetFileName(source.Path))));
             var devices = AddGroup("Devices", "Device");
             foreach (var device in model.Project.Devices)
             {
@@ -606,16 +607,17 @@ public sealed partial class StudioForm : Form
     });
     private void UpdateMarkers()
     {
-        var project = model.Project;
-        var scenes = project.Scenes.ToDictionary(s => s.Id, s => s.Name);
+        var cues = TimelineCues;
+        var scenes = model.Project.Scenes.ToDictionary(s => s.Id, s => s.Name);
         if (timeline.Selected is { } selected)
-            timeline.Selected = project.Cues.FirstOrDefault(cue => cue.Id == selected.Id);
-        timeline.Markers = project.Cues.OrderBy(c => c.Time).Select(c => (c, scenes[c.SceneId])).ToArray();
-        if (!mediaLoaded)
+            timeline.Selected = cues.FirstOrDefault(cue => cue.Id == selected.Id);
+        timeline.Markers = cues.OrderBy(c => c.Time).Select(c => (c, scenes[c.SceneId])).ToArray();
+        if (loadedTrackId is null)
         {
             duration = DemoDuration();
             position = Math.Min(position, duration);
         }
+        UpdateTimelineCommands();
         timeline.Invalidate();
         RenderPreview();
     }
@@ -649,7 +651,8 @@ public sealed partial class StudioForm : Form
             output.Invalidate();
             return;
         }
-        Volatile.Write(ref frames, SceneRenderer.RenderTimeline(project, position, input));
+        IReadOnlyList<Cue> cues = loadedTrackId is not null && !mediaLoaded ? [] : TimelineCues;
+        Volatile.Write(ref frames, SceneRenderer.RenderTimeline(project, cues, position, input));
         timeline.Duration = duration;
         timeline.Position = position;
         timeline.Invalidate();
@@ -658,6 +661,7 @@ public sealed partial class StudioForm : Form
     }
     private void Seek(double seconds)
     {
+        if (loadedTrackId is not null && !mediaLoaded) return;
         position = Math.Clamp(seconds, 0, duration);
         if (mediaLoaded) video.Send("seek", position);
         else if (demoClock.IsRunning)
@@ -669,7 +673,12 @@ public sealed partial class StudioForm : Form
     }
     private void TogglePlayback()
     {
-        if (mediaLoaded) { video.Send("toggle"); return; }
+        if (loadedTrackId is not null)
+        {
+            if (playerMediaError is null) video.Send("toggle");
+            else status.Text = playerMediaError;
+            return;
+        }
         if (demoClock.IsRunning) demoClock.Stop();
         else
         {
@@ -678,7 +687,7 @@ public sealed partial class StudioForm : Form
             demoClock.Restart();
         }
     }
-    private double DemoDuration() => Math.Max(60, model.Project.Cues.Select(cue => cue.EndTime ?? cue.Time).DefaultIfEmpty().Max());
+    private double DemoDuration() => Math.Max(60, model.Project.DemoCues.Select(cue => cue.EndTime ?? cue.Time).DefaultIfEmpty().Max());
 
     private void ResetPlayerTransport()
     {
@@ -686,48 +695,56 @@ public sealed partial class StudioForm : Form
         demoClock.Reset();
         mediaLoaded = false;
         position = 0;
-        duration = DemoDuration();
+        duration = loadedTrackId is null ? DemoDuration() : 0;
         timeline.Duration = duration;
         timeline.Position = position;
         timeline.FitToDuration();
     }
 
-    private void SyncPlayerMedia(bool reload = false)
+    private void UpdateTimelineCommands()
     {
-        if (!reload && playerMediaPath == model.Project.MediaPath) return;
-        playerMediaPath = model.Project.MediaPath;
-        ResetPlayerTransport();
-        video.SetMedia(playerMediaPath);
+        bool ready = loadedTrackId is null || mediaLoaded;
+        addCueItem.Enabled = addDurationCueItem.Enabled = toStartItem.Enabled = ready;
     }
 
-    private void SelectPlayerMedia(string? path)
+    private void MediaChanged(string kind, double at, double length, string? error)
     {
-        if (busy) return;
-        if (path is not null && path == model.Project.MediaPath)
-        {
-            SyncPlayerMedia(reload: true);
-            RenderPreview();
-            return;
-        }
-        Edit(() => model.Edit(project => project with { MediaPath = path }));
-    }
-
-    private void MediaChanged(string kind, double at, double length)
-    {
-        if (kind is "loading" or "error")
+        if (loadedTrackId is null) return;
+        if (kind == "error")
         {
             ResetPlayerTransport();
-            status.Text = kind == "error" ? "Media unavailable  |  Demo transport available" : "Loading media…";
+            playerMediaError = $"{Path.GetFileName(playerMediaPath)}: {error ?? "Media unavailable."}";
+            if (!liveMode.Checked) status.Text = playerMediaError;
+            RefreshEditor();
         }
-        else if (length > 0 && length < TimeSpan.MaxValue.TotalSeconds && double.IsFinite(at))
+        else if (kind == "loading")
         {
-            if (!mediaLoaded) timeline.FitToDuration();
-            demoClock.Reset();
+            if (!liveMode.Checked) status.Text = $"Loading {Path.GetFileName(playerMediaPath)}…";
+        }
+        else if (kind == "playbackRejected")
+        {
+            if (!liveMode.Checked) status.Text = $"{Path.GetFileName(playerMediaPath)}: {error}";
+        }
+        else if (playerMediaError is null && length > 0 && length < TimeSpan.MaxValue.TotalSeconds && double.IsFinite(at))
+        {
+            bool first = !mediaLoaded;
             mediaLoaded = true;
             duration = length;
             position = Math.Clamp(at, 0, length);
+            if (first)
+            {
+                timeline.Duration = length;
+                timeline.FitToDuration();
+            }
+            if (playerMediaPath is { } path && (!mediaDurations.TryGetValue(path, out var saved) || saved != length))
+            {
+                mediaDurations[path] = length;
+                RefreshEditor();
+            }
             if (!liveMode.Checked && kind != "position") status.Text = "Player  |  LED output follows the playhead";
         }
+        UpdateTimelineCommands();
+        if (kind == "ended" && mediaLoaded) AdvancePlaylist();
         if (!liveMode.Checked && kind != "position") RenderPreview();
     }
     private void PaintOutput(object? sender, PaintEventArgs e)
@@ -769,7 +786,8 @@ public sealed partial class StudioForm : Form
     private void RefreshAfterEdit()
     {
         RefreshStudio();
-        status.Text = model.IsDirty ? "Unsaved project changes" : "Project ready";
+        status.Text = !liveMode.Checked && playerMediaError is not null ? playerMediaError
+            : model.IsDirty ? "Unsaved project changes" : "Project ready";
     }
     private bool ConfirmDiscard() => !model.IsDirty || MessageBox.Show(this, "Discard unsaved project changes?", Text,
         MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
@@ -786,8 +804,9 @@ public sealed partial class StudioForm : Form
         RunStudioAction(async () =>
         {
             await model.OpenAsync(path, defaultLiveInput);
-            timeline.Selected = null;
-            SyncPlayerMedia(reload: true);
+            editorTrackId = selectedTrackId = null;
+            mediaDurations.Clear();
+            LoadTrack(model.Project.Playlist.FirstOrDefault()?.Id);
             liveSceneId = model.Project.DefaultLiveSceneId ?? model.Project.ActiveSceneId;
             sceneId = liveSceneId ?? model.Project.Scenes.FirstOrDefault()?.Id;
             stripId = layerId = null;

@@ -47,7 +47,9 @@ A copied scene has its own layers, which use the original effects and strips. In
 
 ## Player and timeline
 
-In **Player**, use **Open media** inside the video pane to load a local audio or video file, or **Clear media** to remove the link from the project. Actual format support depends on its codecs and the WebView2 Runtime. When media is loaded, its playhead drives the timeline and effect timing. The demo transport is available without a media file.
+Use **View → Playlist** to show the queue. **Add Files** and **Open media** in Video Preview append local audio or video files. **Open media** also loads the first new track paused. To import files for later use, right-click **Media** in Library and choose **Import Media**. Right-click a file and choose **Add to Playlist** to append another occurrence.
+
+Select a track to see its details in **Editor** and **Inspector**. Double-click it or press **Enter** to load it paused in Video Preview. Use **Move Up**, **Move Down**, or **Remove** to edit the queue. Each occurrence of a file has its own cues. Playback follows the playlist order and stops at the last track or at a file that cannot play. Use **Relink** on the track or its Library source to recover a moved file. Format support depends on the codecs and WebView2 Runtime. The demo transport is available when the playlist is empty.
 
 - Click the ruler to seek. Select a scene, position the playhead, then choose **+ Cue** to place a marker.
 - Choose **+ Duration Cue** to place a five-second rectangle at the playhead, shortened if the media ends sooner. Drag the middle to move it or either edge to resize it. Select a marker or rectangle to see its timing and change its assigned Scene in **Editor**.
@@ -93,9 +95,9 @@ Project limits are **32 controllers**, **8 strips per controller**, **16,384 LED
 
 **File → Save** (**Ctrl+S**) updates the current project file or asks for a filename on the first save. **File → Save As** (**Ctrl+Shift+S**) asks for a filename and makes that file the current project. **File → Open project** (**Ctrl+O**) opens a Studio JSON file.
 
-Projects save in format version 6. Studio opens versions 1 through 5 and treats cues saved in older projects as point cues. Studio turns each saved Look from versions 1 through 3 into a Scene with the Look's name and layer order. A Look that was the sole user of a single Scene takes that Scene's place. Multi-scene Looks get their own layers while effects stay shared. Studio also fills in missing Live Input settings, using your previous audio ranges if available.
+Projects save in format version 7. Studio opens versions 1 through 6 and moves the previous media link and its cues into the first playlist entry. Cues from projects without a media link move to the demo timeline. Studio turns each saved Look from versions 1 through 3 into a Scene with the Look's name and layer order. A Look that was the sole user of a single Scene takes that Scene's place. Multi-scene Looks get their own layers while effects stay shared. Studio also fills in missing Live Input settings, using your previous audio ranges if available.
 
-The project saves the timeline cues and a link to the selected media file. Media in the project folder or its subfolders uses a relative path, so you can move those files together. When you reopen the project, playback starts paused at the beginning and LED output is stopped. If the file moved, use **Open media** to relink it. The saved cues remain available.
+The project saves the Media library, playlist order, and each track's cues. Media in the project folder or its subfolders uses a relative path, so you can move those files together. When you reopen the project, the first track loads paused and LED output is stopped.
 
 **Edit → Undo** (**Ctrl+Z**) and **Redo** (**Ctrl+Y**) apply to project edits. The project title shows an asterisk when there are unsaved changes.
 

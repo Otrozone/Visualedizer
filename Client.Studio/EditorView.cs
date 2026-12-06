@@ -2,13 +2,31 @@ using Visualedizer.Core;
 
 namespace Visualedizer.WinForms;
 
+internal sealed record MediaProperties
+{
+    public MediaProperties(string filename, string path, string availability, int cueCount, double? durationSeconds)
+    {
+        Filename = filename;
+        Path = path;
+        Availability = availability;
+        CueCount = cueCount;
+        Duration = durationSeconds is double seconds ? Timeline.FormatTime(seconds) : "Unknown";
+    }
+
+    public string Filename { get; }
+    public string Path { get; }
+    public string Availability { get; }
+    public int CueCount { get; }
+    public string Duration { get; }
+}
+
 internal sealed class EditorView : Panel
 {
     private readonly Label empty = new()
     {
         Dock = DockStyle.Fill,
         Padding = new Padding(12),
-        Text = "Select a Library item, Scene row, or timeline cue to edit it."
+        Text = "Select a Library item, playlist track, Scene row, or timeline cue."
     };
     private readonly Label heading = new()
     {
@@ -77,6 +95,13 @@ internal sealed class EditorView : Panel
     {
         switch (value)
         {
+            case MediaProperties media:
+                AddReadOnly("Filename", () => media.Filename);
+                AddReadOnly("Path", () => media.Path);
+                AddReadOnly("Availability", () => media.Availability);
+                AddReadOnly("Cues", () => media.CueCount.ToString());
+                AddReadOnly("Duration", () => media.Duration);
+                break;
             case CueProperties cue:
                 AddChoice("Scene", () => cue.Scenes, () => cue.AssignedScene, scene => cue.AssignedScene = scene, scene => scene.Label);
                 AddReadOnly("Start (s)", () => cue.StartSeconds.ToString("0.###"));

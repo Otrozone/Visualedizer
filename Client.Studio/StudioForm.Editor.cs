@@ -13,6 +13,7 @@ public sealed partial class StudioForm
     {
         editorSceneSelection = null;
         editorCueId = null;
+        editorTrackId = null;
         RefreshEditor();
     }
 
@@ -21,11 +22,12 @@ public sealed partial class StudioForm
         if (updating || sceneId is not Guid scene || row.Tag is not LayerRow selection) return;
 
         var target = (scene, selection.LayerId is Guid layer ? new Item("Layer", layer) : new Item("Strip", selection.StripId));
-        if (editorCueId is null && editorSceneSelection == target && layerId == selection.LayerId && stripId == selection.StripId) return;
+        if (editorCueId is null && editorTrackId is null && editorSceneSelection == target && layerId == selection.LayerId && stripId == selection.StripId) return;
 
         UpdateLayerSelection(row);
         editorSceneSelection = target;
         editorCueId = null;
+        editorTrackId = null;
         RefreshEditor();
     }
 
@@ -33,10 +35,13 @@ public sealed partial class StudioForm
     {
         var project = model.Project;
         var scene = project.Scenes.FirstOrDefault(s => s.Id == sceneId);
-        var cue = project.Cues.FirstOrDefault(cue => cue.Id == editorCueId);
+        var cue = TimelineCues.FirstOrDefault(cue => cue.Id == editorCueId);
+        var track = project.Playlist.FirstOrDefault(entry => entry.Id == editorTrackId);
         var item = library.SelectedNode?.Tag as Item;
         if (cue is not null)
             item = new Item("Cue", cue.Id);
+        else if (track is not null)
+            item = new Item("Track", track.Id);
         else if (editorSceneSelection is { } selection)
         {
             if (scene?.Id == selection.SceneId && (selection.Item.Kind == "Strip"
@@ -61,7 +66,16 @@ public sealed partial class StudioForm
                 if (editorProperties is CueProperties cueProperties)
                     cueProperties.Update(cue, scenes);
                 else
-                    editorProperties = new CueProperties(cue, scenes, id => model.EditCue(cue.Id, current => current with { SceneId = id }));
+                {
+                    var entryId = loadedTrackId;
+                    editorProperties = new CueProperties(cue, scenes, id => model.EditCue(entryId, cue.Id, current => current with { SceneId = id }));
+                }
+                break;
+            case { Kind: "Track" } when track is not null:
+                editorProperties = DescribeTrack(track);
+                break;
+            case { Kind: "Media" } when project.MediaSources.FirstOrDefault(source => source.Id == item.Id) is { } media:
+                editorProperties = DescribeMedia(media, project.Playlist.Where(entry => entry.MediaId == media.Id).Sum(entry => entry.Cues.Count));
                 break;
             case { Kind: "Effect" } when project.Effects.FirstOrDefault(e => e.Id == item.Id) is { } effect:
                 selectedEffect = effect;

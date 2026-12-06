@@ -41,14 +41,16 @@ button:focus-visible{outline:2px solid var(--focus)} video{width:100%;height:100
     button{color:ButtonText;border:1px solid ButtonText}
 }
 </style>
-<header><button id="open">Open media</button><button id="clear" hidden>Clear media</button><span id="status">Choose a local audio or video file</span></header>
+<header><button id="open">Open media</button><span id="status">Choose a local audio or video file</span></header>
 <video controls playsinline preload="metadata"></video>
 <script>
 const video = document.querySelector('video');
 const status = document.querySelector('#status');
-const clear = document.querySelector('#clear');
 let url;
 let request = -1;
+let playPending = false;
+let playAttempt = 0;
+let mediaName;
 let context, analyser, wave, spectrum;
 const canvas = document.createElement('canvas');
 canvas.width = 96;
@@ -91,23 +93,47 @@ function videoRow() {
     const rgba = pixels.getImageData(0, 0, canvas.width, 1).data;
     return Array.from(rgba).filter((_, i) => i % 4 !== 3);
 }
-const send = kind => {
+const send = (kind, detail) => {
     const hasMedia = kind !== 'loading' && kind !== 'error';
     chrome.webview.postMessage({
-        kind, request, position: video.currentTime, duration: Number.isFinite(video.duration) ? video.duration : 0,
+        kind, request, detail, position: video.currentTime, duration: Number.isFinite(video.duration) ? video.duration : 0,
         audio: hasMedia ? audioLevels() : [0, 0, 0, 0], row: hasMedia ? videoRow() : []
     });
 };
 document.querySelector('#open').addEventListener('click', () => chrome.webview.postMessage({kind: 'open'}));
-clear.addEventListener('click', () => chrome.webview.postMessage({kind: 'clear'}));
+
+function pause() {
+    playPending = false;
+    playAttempt++;
+    video.pause();
+}
+
+function play() {
+    if (!url) {
+        playPending = true;
+        return;
+    }
+    playPending = false;
+    const attempt = ++playAttempt;
+    video.play().catch(error => {
+        if (attempt !== playAttempt || video.error) return;
+        const detail = error.name === 'NotAllowedError' ? 'Press Play on the video controls.' : 'Playback could not start.';
+        status.textContent = `${mediaName}: ${detail}`;
+        send('playbackRejected', detail);
+    });
+}
+
+const isCurrentSource = () => url && video.currentSrc === url;
 for (const name of ['loadedmetadata','loadeddata','durationchange','seeked','pause','ended','play']) {
     video.addEventListener(name, () => {
-        if (url) send(name);
+        if (!isCurrentSource() || (name === 'ended' && !video.ended)) return;
+        if (name === 'play') status.textContent = mediaName;
+        send(name);
     });
 }
 let lastReport = 0;
 function reportPlayback(now) {
-    if (!video.paused && !video.seeking && now - lastReport >= 50) {
+    if (isCurrentSource() && !video.paused && !video.seeking && now - lastReport >= 50) {
         lastReport = now;
         send('position');
     }
@@ -115,44 +141,51 @@ function reportPlayback(now) {
 }
 requestAnimationFrame(reportPlayback);
 video.addEventListener('error', () => {
-    if (!url) return;
-    status.textContent = 'This media could not be played by WebView2.';
-    send('error');
+    if (!url || !video.error) return;
+    fail('This media could not be played by WebView2.');
 });
+
+function fail(detail) {
+    pause();
+    status.textContent = `${mediaName}: ${detail}`;
+    send('error', detail);
+}
+
 chrome.webview.addEventListener('message', async ({data, additionalObjects}) => {
     if (data.kind === 'media') {
         if (data.request <= request) return;
         request = data.request;
-        video.pause();
+        pause();
         video.removeAttribute('src');
         if (url) URL.revokeObjectURL(url);
         url = undefined;
         video.load();
-        clear.hidden = !data.name;
-        status.textContent = data.error || data.name || 'Choose a local audio or video file';
-        if (data.error) { send('error'); return; }
-        if (!data.name) return;
+        mediaName = data.name;
+        status.textContent = mediaName || 'Choose a local audio or video file';
+        if (data.error) { fail(data.error); return; }
+        if (!mediaName) return;
 
+        playPending = Boolean(data.play);
         send('loading');
         try {
             const file = await additionalObjects[0].getFile();
             if (data.request !== request) return;
             url = URL.createObjectURL(file);
             video.src = url;
+            if (playPending) play();
         } catch {
             if (data.request !== request) return;
-            status.textContent = 'The media file could not be opened.';
-            send('error');
+            fail('The media file could not be opened.');
         }
         return;
     }
     if (data.request !== request) return;
-    if (data.kind === 'pause') { video.pause(); return; }
-    if (!url || !Number.isFinite(video.duration)) return;
-    if (data.kind === 'seek') video.currentTime = Math.max(0, Math.min(data.position, video.duration));
+    if (data.kind === 'pause') { pause(); return; }
+    if (data.kind === 'seek' && isCurrentSource() && Number.isFinite(video.duration))
+        video.currentTime = Math.max(0, Math.min(data.position, video.duration));
     if (data.kind === 'toggle') {
-        if (video.paused) video.play().catch(() => { status.textContent = 'Press Play on the video controls.'; });
-        else video.pause();
+        if (video.paused && !playPending) play();
+        else pause();
     }
 });
 chrome.webview.postMessage({kind: 'ready'});

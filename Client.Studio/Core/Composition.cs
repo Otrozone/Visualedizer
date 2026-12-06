@@ -133,16 +133,36 @@ internal static class CompositionValidator
         }
         Require(project.ActiveSceneId is null || scenes.Contains(project.ActiveSceneId.Value), "The active scene is missing.");
         Require(project.DefaultLiveSceneId is null || scenes.Contains(project.DefaultLiveSceneId.Value), "The default live scene is missing.");
-        Require(project.Cues is not null, "Timeline cues are required.");
-        foreach (var cue in project.Cues!)
+        var sources = new HashSet<Guid>();
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Require(project.MediaSources is not null && project.Playlist is not null, "Media sources and playlist are required.");
+        foreach (var source in project.MediaSources!)
         {
-            Require(cue is not null && cue.Id != Guid.Empty && ids.Add(cue.Id), "Timeline cues need unique IDs.");
-            Require(double.IsFinite(cue!.Time) && cue.Time >= 0 && cue.Time < TimeSpan.MaxValue.TotalSeconds,
-                "Cue time must be a nonnegative number of seconds.");
-            Require(cue.EndTime is null || (cue.EndTime > cue.Time && cue.EndTime < TimeSpan.MaxValue.TotalSeconds),
-                "A duration cue needs a finite end time later than its start.");
-            Require(Enum.IsDefined(cue.Origin), "Cue origin is invalid.");
-            Require(scenes.Contains(cue.SceneId), "A timeline cue references a missing scene.");
+            Require(source is not null && source.Id != Guid.Empty && ids.Add(source.Id), "Media sources need unique IDs.");
+            Require(!string.IsNullOrWhiteSpace(source!.Path) && paths.Add(source.Path), "Media sources need unique, nonempty paths.");
+            sources.Add(source.Id);
+        }
+        foreach (var entry in project.Playlist!)
+        {
+            Require(entry is not null && entry.Id != Guid.Empty && ids.Add(entry.Id), "Playlist entries need unique IDs.");
+            Require(sources.Contains(entry!.MediaId), "A playlist entry references missing media.");
+            ValidateCues(entry.Cues);
+        }
+        ValidateCues(project.DemoCues);
+
+        void ValidateCues(List<Cue>? cues)
+        {
+            Require(cues is not null, "Timeline cues are required.");
+            foreach (var cue in cues!)
+            {
+                Require(cue is not null && cue.Id != Guid.Empty && ids.Add(cue.Id), "Timeline cues need unique IDs.");
+                Require(double.IsFinite(cue!.Time) && cue.Time >= 0 && cue.Time < TimeSpan.MaxValue.TotalSeconds,
+                    "Cue time must be a nonnegative number of seconds.");
+                Require(cue.EndTime is null || (cue.EndTime > cue.Time && cue.EndTime < TimeSpan.MaxValue.TotalSeconds),
+                    "A duration cue needs a finite end time later than its start.");
+                Require(Enum.IsDefined(cue.Origin), "Cue origin is invalid.");
+                Require(scenes.Contains(cue.SceneId), "A timeline cue references a missing scene.");
+            }
         }
     }
 }

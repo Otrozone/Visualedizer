@@ -9,15 +9,18 @@ namespace Visualedizer.WinForms;
 
 internal sealed class VideoPreview : UserControl
 {
-    private const string Page = "https://studio-preview.example/player.html";
+    private const string Origin = "https://studio-preview.example";
+    private const string Page = Origin + "/player.html";
     private readonly WebView2 player = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = SystemColors.Window };
     private readonly Label status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Text = "Starting video preview…" };
     private string? mediaPath;
     private int mediaRequest;
     private bool pageReady;
-    public event Action<string, double, double>? TransportChanged;
+    private bool playOnLoad;
+    private string? previewError;
+    public event Action<string, double, double, string?>? TransportChanged;
     public event Action<ReactiveInput>? InputChanged;
-    public event Action<string?>? MediaSelected;
+    public event Action? OpenRequested;
 
     public VideoPreview()
     {
@@ -67,6 +70,18 @@ internal sealed class VideoPreview : UserControl
                 if (!e.Cancel) pageReady = false;
             };
             core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.ProcessFailed += (_, e) =>
+            {
+                if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
+                    ShowPreviewError("The video preview process stopped.");
+            };
+            core.PermissionRequested += (_, e) =>
+            {
+                if (e.PermissionKind != CoreWebView2PermissionKind.Autoplay ||
+                    (e.Uri != Origin && e.Uri != Origin + "/" && e.Uri != Page)) return;
+                e.SavesInProfile = false;
+                e.State = CoreWebView2PermissionState.Allow;
+            };
             core.SetVirtualHostNameToFolderMapping("studio-preview.example", Path.Combine(AppContext.BaseDirectory, "Media"), CoreWebView2HostResourceAccessKind.Deny);
             core.WebMessageReceived += (_, e) =>
             {
@@ -81,10 +96,7 @@ internal sealed class VideoPreview : UserControl
                         PublishMedia();
                         return;
                     case "open":
-                        ChooseMedia();
-                        return;
-                    case "clear":
-                        MediaSelected?.Invoke(null);
+                        OpenRequested?.Invoke();
                         return;
                 }
                 if (data.GetProperty("request").GetInt32() != mediaRequest) return;
@@ -96,38 +108,60 @@ internal sealed class VideoPreview : UserControl
                         row[i] = new(rawRow[i * 3].GetByte(), rawRow[i * 3 + 1].GetByte(), rawRow[i * 3 + 2].GetByte());
                     InputChanged?.Invoke(new(new AudioLevels(audio[0].GetDouble(), audio[1].GetDouble(), audio[2].GetDouble(), audio[3].GetDouble()), row));
                 }
-                TransportChanged?.Invoke(kind, data.GetProperty("position").GetDouble(), data.GetProperty("duration").GetDouble());
+                TransportChanged?.Invoke(kind, data.GetProperty("position").GetDouble(), data.GetProperty("duration").GetDouble(),
+                    data.TryGetProperty("detail", out var detail) ? detail.GetString() : null);
             };
             core.NavigationCompleted += (_, e) =>
             {
-                if (e.IsSuccess) player.BringToFront();
-                else status.Text = "The video preview page failed to load.";
+                if (e.IsSuccess)
+                {
+                    previewError = null;
+                    player.BringToFront();
+                }
+                else ShowPreviewError("The video preview page failed to load.");
             };
             core.Navigate(Page);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (!IsDisposed) status.Text = $"Video preview unavailable. Check the WebView2 Runtime.\n{ex.Message}";
+            if (!IsDisposed) ShowPreviewError($"Video preview unavailable. Check the WebView2 Runtime.\n{ex.Message}");
         }
     }
-    private void ChooseMedia()
+    public static string[] PickMedia(IWin32Window owner, string? path, bool multiple)
     {
         using var picker = new OpenFileDialog
         {
-            Title = "Open media",
+            Title = multiple ? "Add media files" : "Relink media",
             Filter = "Audio and video|*.mp4;*.m4v;*.webm;*.mov;*.mkv;*.avi;*.mp3;*.m4a;*.aac;*.wav;*.flac;*.ogg;*.oga;*.opus;*.wma;*.wmv|All files|*.*",
-            InitialDirectory = Path.GetDirectoryName(mediaPath) ?? "",
-            FileName = Path.GetFileName(mediaPath) ?? ""
+            InitialDirectory = Path.GetDirectoryName(path) ?? "",
+            FileName = multiple ? "" : Path.GetFileName(path) ?? "",
+            Multiselect = multiple
         };
-        if (picker.ShowDialog(FindForm()) == DialogResult.OK)
-            MediaSelected?.Invoke(picker.FileName);
+        return picker.ShowDialog(owner) == DialogResult.OK ? picker.FileNames : [];
     }
 
-    public void SetMedia(string? path)
+    public void SetMedia(string? path, bool play = false)
     {
         mediaPath = path;
+        playOnLoad = play;
         mediaRequest++;
+        if (path is not null && previewError is not null)
+        {
+            playOnLoad = false;
+            TransportChanged?.Invoke("error", 0, 0, previewError);
+            return;
+        }
         PublishMedia();
+    }
+
+    private void ShowPreviewError(string detail)
+    {
+        pageReady = false;
+        playOnLoad = false;
+        previewError = detail;
+        status.Text = detail;
+        status.BringToFront();
+        if (mediaPath is not null) TransportChanged?.Invoke("error", 0, 0, detail);
     }
 
     private void PublishMedia()
@@ -138,18 +172,19 @@ internal sealed class VideoPreview : UserControl
         if (mediaPath is not null)
         {
             if (!File.Exists(mediaPath))
-                error = $"Media file not found: {name}";
+                error = "Media file not found.";
             else
             {
                 try
                 {
                     var file = core.Environment.CreateWebFileSystemFileHandle(mediaPath, CoreWebView2FileSystemHandlePermission.ReadOnly);
-                    core.PostWebMessageAsJson(JsonSerializer.Serialize(new { kind = "media", request = mediaRequest, name }), [file]);
+                    core.PostWebMessageAsJson(JsonSerializer.Serialize(new { kind = "media", request = mediaRequest, name, play = playOnLoad }), [file]);
+                    playOnLoad = false;
                     return;
                 }
                 catch (Exception ex) when (ex is COMException or InvalidOperationException or NotImplementedException or ArgumentException)
                 {
-                    error = $"Unable to open media: {name}";
+                    error = "Unable to open the media file.";
                     System.Diagnostics.Debug.WriteLine(ex);
                 }
             }
@@ -161,5 +196,9 @@ internal sealed class VideoPreview : UserControl
     {
         if (pageReady && player.CoreWebView2 is { Source: Page } core)
             core.PostWebMessageAsJson(JsonSerializer.Serialize(new { kind, request = mediaRequest, position }));
+        else if (kind == "toggle")
+            playOnLoad = !playOnLoad;
+        else if (kind == "pause")
+            playOnLoad = false;
     }
 }

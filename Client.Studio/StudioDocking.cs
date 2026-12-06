@@ -13,6 +13,8 @@ internal sealed class StudioDocking
     private const string TimelineId = "timelinePane";
     private const string VideoId = "videoPane";
     private const string InspectorId = "inspectorPane";
+    private const string LibraryId = "libraryPane";
+    public const string PlaylistId = "playlistPane";
     public const string EffectId = "effectPane";
     public const string EditorId = "editorPane";
 
@@ -179,6 +181,7 @@ internal sealed class StudioDocking
 
             var remaining = pages.Keys.ToHashSet();
             DockNode? inspectorGroup = null;
+            DockNode? libraryGroup = null;
             DockNode? ReadGroup(DockNode node)
             {
                 var ids = node.Tabs ?? (node.Id is { } id ? [id] : []);
@@ -187,6 +190,7 @@ internal sealed class StudioDocking
                     return null;
                 var group = Group(ids, node.ActiveTab);
                 if (ids.Contains(InspectorId)) inspectorGroup = group;
+                if (ids.Contains(LibraryId)) libraryGroup = group;
                 return group;
             }
 
@@ -209,6 +213,18 @@ internal sealed class StudioDocking
                 var group = ReadGroup(entry.Group ?? new DockNode { Id = entry.Id });
                 if (group is null) return null;
                 windows.Add(entry with { Group = group });
+            }
+            if (libraryGroup is { Tabs: { } libraryTabs } && remaining.Remove(PlaylistId))
+            {
+                var ids = libraryTabs.ToList();
+                ids.Insert(ids.IndexOf(LibraryId) + 1, PlaylistId);
+                var expanded = Group([.. ids], libraryGroup.ActiveTab);
+                int index = windows.FindIndex(window => ReferenceEquals(window.Group, libraryGroup));
+                if (index >= 0)
+                    windows[index] = windows[index] with { Group = expanded };
+                else
+                    docked = ReplaceGroup(docked, libraryGroup, expanded);
+                if (ReferenceEquals(inspectorGroup, libraryGroup)) inspectorGroup = expanded;
             }
             if (remaining.Count > 0 && remaining.All(id => id is EditorId or EffectId) &&
                 inspectorGroup is { Tabs: { } tabs })
@@ -243,7 +259,7 @@ internal sealed class StudioDocking
         var properties = Split(Leaf(EditorId), Leaf(InspectorId), DockStyle.Right, 0.52);
         var editing = Split(Group(["layerPane", EffectId]), properties, DockStyle.Right, 0.43);
         var content = Split(previews, editing, DockStyle.Bottom, 0.36);
-        var upper = Split(Leaf("libraryPane"), content, DockStyle.Right, 0.19);
+        var upper = Split(Group([LibraryId, PlaylistId]), content, DockStyle.Right, 0.19);
         return Split(upper, Leaf(TimelineId), DockStyle.Bottom, 0.70);
     }
 

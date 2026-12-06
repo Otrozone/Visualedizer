@@ -32,17 +32,37 @@ public sealed class JsonProjectStore : IProjectStore
                 throw new ProjectValidationException("Legacy project file exceeds the 4 MiB limit.");
             var project = DeserializeProject(root, number);
             ProjectValidator.Validate(project);
-            return project with { MediaPath = ResolveMediaPath(project.MediaPath, fullPath) };
+            project = project with
+            {
+                MediaSources = project.MediaSources.Select(source => source with { Path = ResolveMediaPath(source.Path, fullPath) }).ToList()
+            };
+            ProjectValidator.Validate(project);
+            return project;
         }
         catch (JsonException ex) { throw new ProjectValidationException($"Invalid project JSON: {ex.Message}"); }
     }
 
     private static StudioProject DeserializeProject(JsonElement root, int version)
     {
-        if (version >= 4)
-            return root.Deserialize<StudioProject>(Options)! with { FormatVersion = StudioProject.CurrentVersion };
+        if (version == StudioProject.CurrentVersion)
+            return root.Deserialize<StudioProject>(Options)!;
 
         var migrated = JsonNode.Parse(root.GetRawText())!.AsObject();
+        if (migrated.ContainsKey("mediaSources") || migrated.ContainsKey("playlist") || migrated.ContainsKey("demoCues"))
+            throw new ProjectValidationException("Playlist data requires project format version 7.");
+        var cues = migrated.Remove("cues", out var legacyCues) ? legacyCues : new JsonArray();
+        migrated.Remove("mediaPath", out var legacyPath);
+        migrated["formatVersion"] = StudioProject.CurrentVersion;
+        if (legacyPath is null)
+            migrated["demoCues"] = cues;
+        else
+        {
+            var sourceId = Guid.NewGuid();
+            migrated["mediaSources"] = new JsonArray(new JsonObject { ["id"] = sourceId, ["path"] = legacyPath });
+            migrated["playlist"] = new JsonArray(new JsonObject { ["id"] = Guid.NewGuid(), ["mediaId"] = sourceId, ["cues"] = cues });
+        }
+        if (version >= 4) return migrated.Deserialize<StudioProject>(Options)!;
+
         // Earlier Studio builds saved a renderer window on each device.
         if (migrated["devices"] is JsonArray devices)
             foreach (var device in devices.OfType<JsonObject>())
@@ -55,8 +75,6 @@ public sealed class JsonProjectStore : IProjectStore
         var activeLookId = migrated["activeCollectionId"]?.Deserialize<Guid>(Options);
         migrated.Remove("collections");
         migrated.Remove("activeCollectionId");
-        migrated["formatVersion"] = StudioProject.CurrentVersion;
-
         var project = migrated.Deserialize<StudioProject>(Options)!;
         ProjectValidator.Validate(project);
         return MigrateLooks(project, looks, activeLookId);
@@ -78,7 +96,10 @@ public sealed class JsonProjectStore : IProjectStore
         var scenes = project.Scenes.ToDictionary(scene => scene.Id);
         var ids = scenes.Keys.Concat(project.Effects.Select(effect => effect.Id))
             .Concat(project.Devices.SelectMany(device => device.Strips.Select(strip => strip.Id).Prepend(device.Id)))
-            .Concat(project.Scenes.SelectMany(scene => scene.Layers.Select(layer => layer.Id))).ToHashSet();
+            .Concat(project.Scenes.SelectMany(scene => scene.Layers.Select(layer => layer.Id)))
+            .Concat(project.MediaSources.Select(source => source.Id))
+            .Concat(project.Playlist.Select(entry => entry.Id))
+            .Concat(project.Playlist.SelectMany(entry => entry.Cues).Concat(project.DemoCues).Select(cue => cue.Id)).ToHashSet();
         foreach (var look in looks)
         {
             if (look is null || look.Id == Guid.Empty || !ids.Add(look.Id) || string.IsNullOrWhiteSpace(look.Name))
@@ -91,6 +112,7 @@ public sealed class JsonProjectStore : IProjectStore
             throw new ProjectValidationException("The legacy active collection is missing.");
 
         var sceneUsage = looks.SelectMany(look => look.SceneIds).CountBy(id => id).ToDictionary();
+        var replacedScenes = new Dictionary<Guid, Guid>();
         var converted = new List<Scene>();
         foreach (var look in looks)
         {
@@ -100,6 +122,7 @@ public sealed class JsonProjectStore : IProjectStore
                 // A one-to-one look already has a complete layer stack.
                 layers = scenes[single].Layers;
                 scenes.Remove(single);
+                replacedScenes.Add(single, look.Id);
             }
             else
             {
@@ -113,10 +136,15 @@ public sealed class JsonProjectStore : IProjectStore
         return project with
         {
             Scenes = converted,
+            DemoCues = RemapCues(project.DemoCues),
+            Playlist = project.Playlist.Select(entry => entry with { Cues = RemapCues(entry.Cues) }).ToList(),
             ActiveSceneId = activeLookId,
             // Older Studio opened its first look in Live Input even without a Player default.
             DefaultLiveSceneId = activeLookId is null ? looks.FirstOrDefault()?.Id : null
         };
+
+        List<Cue> RemapCues(List<Cue> cues) => cues.Select(cue =>
+            replacedScenes.TryGetValue(cue.SceneId, out var sceneId) ? cue with { SceneId = sceneId } : cue).ToList();
 
         Guid NewLayerId()
         {
@@ -131,20 +159,21 @@ public sealed class JsonProjectStore : IProjectStore
     {
         ProjectValidator.Validate(project);
         var fullPath = Path.GetFullPath(path);
-        var mediaPath = ResolveMediaPath(project.MediaPath, fullPath);
-        if (mediaPath is not null)
+        var folder = Path.GetDirectoryName(fullPath)!;
+        var storedProject = project with
         {
-            var relative = Path.GetRelativePath(Path.GetDirectoryName(fullPath)!, mediaPath);
-            if (!Path.IsPathRooted(relative) && relative != ".." &&
-                !relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-                mediaPath = relative;
-        }
+            MediaSources = project.MediaSources.Select(source => source with
+            {
+                Path = StoreMediaPath(ResolveMediaPath(source.Path, fullPath), folder)
+            }).ToList()
+        };
+        ProjectValidator.Validate(storedProject);
         var temporary = Path.Combine(Path.GetDirectoryName(fullPath)!, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
         try
         {
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             {
-                await JsonSerializer.SerializeAsync(stream, project with { MediaPath = mediaPath }, Options, cancellationToken);
+                await JsonSerializer.SerializeAsync(stream, storedProject, Options, cancellationToken);
                 if (stream.Length > MaxFileBytes) throw new ProjectValidationException("Project file exceeds the 1 GiB limit.");
                 await stream.FlushAsync(cancellationToken);
                 stream.Flush(flushToDisk: true);
@@ -157,9 +186,15 @@ public sealed class JsonProjectStore : IProjectStore
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    private static string? ResolveMediaPath(string? mediaPath, string projectPath)
+    private static string StoreMediaPath(string path, string folder)
     {
-        if (mediaPath is null) return null;
+        var relative = Path.GetRelativePath(folder, path);
+        return Path.IsPathRooted(relative) || relative == ".." ||
+            relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ? path : relative;
+    }
+
+    private static string ResolveMediaPath(string mediaPath, string projectPath)
+    {
         try
         {
             if (Path.IsPathRooted(mediaPath) && !Path.IsPathFullyQualified(mediaPath))

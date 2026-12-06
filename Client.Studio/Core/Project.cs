@@ -29,9 +29,16 @@ public sealed record Device
     public int WebSocketPort { get; init; } = 81;
 }
 
+public sealed record MediaSource(Guid Id, string Path);
+
+public sealed record PlaylistEntry(Guid Id, Guid MediaId)
+{
+    public List<Cue> Cues { get; init; } = [];
+}
+
 public sealed record StudioProject
 {
-    public const int CurrentVersion = 6;
+    public const int CurrentVersion = 7;
     public required int FormatVersion { get; init; }
     public required string Name { get; init; }
     public required List<Device> Devices { get; init; }
@@ -42,9 +49,9 @@ public sealed record StudioProject
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? DefaultLiveSceneId { get; init; }
     public LiveInputSettings? LiveInput { get; init; }
-    public List<Cue> Cues { get; init; } = [];
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public string? MediaPath { get; init; }
+    public List<MediaSource> MediaSources { get; init; } = [];
+    public List<PlaylistEntry> Playlist { get; init; } = [];
+    public List<Cue> DemoCues { get; init; } = [];
 }
 
 public class ProjectValidationException(string message) : Exception(message);
@@ -65,7 +72,6 @@ public static class ProjectValidator
             throw new UnsupportedProjectVersionException(project.FormatVersion);
         Require(!string.IsNullOrWhiteSpace(project.Name), "Project name is required.");
         Require(project.FramesPerSecond is > 0 and <= MaxFramesPerSecond, $"Frame cap must be 1–{MaxFramesPerSecond} FPS.");
-        Require(project.MediaPath is null || !string.IsNullOrWhiteSpace(project.MediaPath), "A media path cannot be blank.");
         if (project.LiveInput is { } live)
         {
             Require(live.RowPercent is >= 0 and <= 100 && live.StartPercent is >= 0 and <= 100 && live.EndPercent is >= 0 and <= 100,

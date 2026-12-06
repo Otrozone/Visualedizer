@@ -282,7 +282,8 @@ public sealed partial class StudioForm
         videoPaneHeading.Text = live ? "LIVE INPUT" : "VIDEO PREVIEW";
         docking?.SetPreviewTitle(live ? "Live Input" : "Video Preview");
         docking?.SetTimelineAvailable(!live);
-        status.Text = live ? "Live Input  |  Select a scene and enable a capture source." : "Player  |  LED preview follows the playhead.";
+        status.Text = live ? "Live Input  |  Select a scene and enable a capture source."
+            : playerMediaError ?? "Player  |  LED preview follows the playhead.";
         RenderPreview();
     }
 
