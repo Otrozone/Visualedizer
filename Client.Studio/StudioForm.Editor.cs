@@ -5,12 +5,14 @@ namespace Visualedizer.WinForms;
 public sealed partial class StudioForm
 {
     private (Guid SceneId, Item Item)? editorSceneSelection;
+    private Guid? editorCueId;
     private Item? editedItem;
     private object? editorProperties;
 
     private void ActivateLibraryEditor()
     {
         editorSceneSelection = null;
+        editorCueId = null;
         RefreshEditor();
     }
 
@@ -19,10 +21,11 @@ public sealed partial class StudioForm
         if (updating || sceneId is not Guid scene || row.Tag is not LayerRow selection) return;
 
         var target = (scene, selection.LayerId is Guid layer ? new Item("Layer", layer) : new Item("Strip", selection.StripId));
-        if (editorSceneSelection == target && layerId == selection.LayerId && stripId == selection.StripId) return;
+        if (editorCueId is null && editorSceneSelection == target && layerId == selection.LayerId && stripId == selection.StripId) return;
 
         UpdateLayerSelection(row);
         editorSceneSelection = target;
+        editorCueId = null;
         RefreshEditor();
     }
 
@@ -30,8 +33,11 @@ public sealed partial class StudioForm
     {
         var project = model.Project;
         var scene = project.Scenes.FirstOrDefault(s => s.Id == sceneId);
+        var cue = project.Cues.FirstOrDefault(cue => cue.Id == editorCueId);
         var item = library.SelectedNode?.Tag as Item;
-        if (editorSceneSelection is { } selection)
+        if (cue is not null)
+            item = new Item("Cue", cue.Id);
+        else if (editorSceneSelection is { } selection)
         {
             if (scene?.Id == selection.SceneId && (selection.Item.Kind == "Strip"
                 ? project.Devices.Any(d => d.Strips.Any(s => s.Id == selection.Item.Id))
@@ -50,6 +56,13 @@ public sealed partial class StudioForm
         EffectDefinition? selectedEffect = null;
         switch (item)
         {
+            case { Kind: "Cue" } when cue is not null:
+                var scenes = SceneChoice.FromScenes(project.Scenes);
+                if (editorProperties is CueProperties cueProperties)
+                    cueProperties.Update(cue, scenes);
+                else
+                    editorProperties = new CueProperties(cue, scenes, id => model.EditCue(cue.Id, current => current with { SceneId = id }));
+                break;
             case { Kind: "Effect" } when project.Effects.FirstOrDefault(e => e.Id == item.Id) is { } effect:
                 selectedEffect = effect;
                 if (editorProperties is EffectInspector effectProperties)
@@ -70,12 +83,6 @@ public sealed partial class StudioForm
                 else
                     editorProperties = new LayerInspector(layer, strips, project.Effects,
                         edit => model.EditLayer(scene.Id, layer.Id, edit));
-                break;
-            case { Kind: "Look" } when project.Collections.FirstOrDefault(l => l.Id == item.Id) is { } look:
-                editorProperties ??= new LookProperties(
-                    () => model.Project.Collections.FirstOrDefault(l => l.Id == look.Id)?.Name ?? look.Name,
-                    name => model.EditCollection(look.Id, l => l with { Name = name }),
-                    () => EditLookScenes(look.Id, editor));
                 break;
             case { Kind: "Device" } when project.Devices.FirstOrDefault(d => d.Id == item.Id) is { } device:
                 editorProperties ??= new DeviceProperties(
@@ -100,7 +107,15 @@ public sealed partial class StudioForm
             inspector.Refresh();
 
         if (item is not null && editorProperties is not null)
-            editor.ShowProperties(item.Kind == "Strip" ? "LED strip" : item.Kind, editorProperties, editAllowed);
+        {
+            var caption = item.Kind switch
+            {
+                "Strip" => "LED strip",
+                "Cue" => cue?.EndTime is null ? "Point cue" : "Duration cue",
+                _ => item.Kind
+            };
+            editor.ShowProperties(caption, editorProperties, editAllowed);
+        }
         else
             editor.ShowEmpty();
 

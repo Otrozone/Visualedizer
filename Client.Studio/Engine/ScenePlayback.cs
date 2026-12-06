@@ -47,9 +47,8 @@ public sealed class ScenePlayback
         if (time < TimeSpan.Zero || (lastTime is TimeSpan previous && time < previous)) throw new ArgumentOutOfRangeException(nameof(time), "Render time must be nonnegative and monotonic. Reset before reconstructing at another position.");
         var effects = project.Effects.ToDictionary(e => e.Id);
         var strips = project.Devices.SelectMany(d => d.Strips).ToDictionary(s => s.Id);
-        var sceneIds = project.Collections.FirstOrDefault(c => c.Id == project.ActiveCollectionId)?.SceneIds.ToHashSet() ?? [];
         var active = new HashSet<Guid>();
-        foreach (var layer in project.Scenes.Where(s => sceneIds.Contains(s.Id)).SelectMany(s => s.Layers))
+        foreach (var layer in SceneRenderer.ActiveScene(project)?.Layers ?? [])
         {
             if (!layer.Enabled || !strips[layer.StripId].Enabled || layer.EffectId is not Guid effectId) continue;
             var effect = effects[effectId];

@@ -4,16 +4,54 @@ using Visualedizer.Core;
 
 namespace Visualedizer.WinForms;
 
-internal class NameProperties(Func<string> getName, Action<string> changeName)
+internal sealed class NameProperties(Func<string> getName, Action<string> changeName)
 {
     [Category("General")]
     public string Name { get => getName(); set => changeName(value.Trim()); }
 }
 
-internal sealed class LookProperties(Func<string> getName, Action<string> changeName, Action editScenes)
-    : NameProperties(getName, changeName)
+internal sealed class CueProperties(Cue cue, SceneChoice[] scenes, Action<Guid> assign)
 {
-    internal void EditScenes() => editScenes();
+    private Cue current = cue;
+    internal SceneChoice[] Scenes { get; private set; } = scenes;
+    internal SceneChoice AssignedScene
+    {
+        get => Scenes.Single(scene => scene.Id == current.SceneId);
+        set
+        {
+            if (value.Id == current.SceneId) return;
+            assign(value.Id);
+            current = current with { SceneId = value.Id };
+        }
+    }
+
+    [Category("Cue")] public string Scene => AssignedScene.Label;
+    [Category("Cue"), DisplayName("Start (s)")] public double StartSeconds => current.Time;
+    [Category("Cue"), DisplayName("End (s)")] public double? EndSeconds => current.EndTime;
+    [Category("Cue"), DisplayName("Duration (s)")] public double? DurationSeconds => current.EndTime - current.Time;
+
+    internal void Update(Cue cue, SceneChoice[] scenes)
+    {
+        current = cue;
+        Scenes = scenes;
+    }
+}
+
+internal sealed record SceneChoice(Guid Id, string Label)
+{
+    internal static SceneChoice[] FromScenes(IReadOnlyList<Scene> scenes)
+    {
+        var choices = new List<SceneChoice>();
+        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var scene in scenes)
+        {
+            var label = scene.Name;
+            for (int suffix = 2; !labels.Add(label); suffix++)
+                label = $"{scene.Name} ({suffix})";
+            choices.Add(new(scene.Id, label));
+        }
+        return choices.ToArray();
+    }
 }
 
 internal sealed class LayerInspector(EffectLayer layer, StripChoice[] strips, IReadOnlyList<EffectDefinition> effects,

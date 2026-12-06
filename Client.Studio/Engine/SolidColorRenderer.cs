@@ -6,6 +6,13 @@ public sealed record DeviceFrame(Guid DeviceId, byte[] Rgb);
 
 public static class SolidColorRenderer
 {
+    public static IReadOnlyList<DeviceFrame> RenderBlack(StudioProject project)
+    {
+        ProjectValidator.Validate(project);
+        return project.Devices.Select(device =>
+            new DeviceFrame(device.Id, new byte[checked(device.Strips.Sum(strip => strip.LedCount) * 3)])).ToArray();
+    }
+
     public static IReadOnlyList<DeviceFrame> Render(StudioProject project)
     {
         ProjectValidator.Validate(project);

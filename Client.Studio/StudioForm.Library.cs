@@ -8,17 +8,15 @@ public sealed partial class StudioForm
 
     private void WireLibraryManagement()
     {
-        addLookItem.Click += (_, _) => AddLibraryItem("Look");
         addSceneItem.Click += (_, _) => AddLibraryItem("Scene");
         addEffectItem.Click += (_, _) => AddLibraryItem("Effect");
 
         var menu = new ContextMenuStrip();
         var add = new ToolStripMenuItem();
-        var editScenes = new ToolStripMenuItem("Edit scenes…");
         var rename = new ToolStripMenuItem("Rename") { ShortcutKeyDisplayString = "F2" };
         var duplicate = new ToolStripMenuItem("Duplicate");
         var delete = new ToolStripMenuItem("Delete") { ShortcutKeyDisplayString = "Del" };
-        menu.Items.AddRange([add, editScenes, rename, duplicate, delete]);
+        menu.Items.AddRange([add, rename, duplicate, delete]);
         library.Disposed += (_, _) => menu.Dispose();
 
         TreeNode? menuNode = null;
@@ -26,11 +24,6 @@ public sealed partial class StudioForm
         {
             if (menuNode?.TreeView == library && GetAddableKind(menuNode) is { } kind)
                 AddLibraryItem(kind);
-        };
-        editScenes.Click += (_, _) =>
-        {
-            if (menuNode?.TreeView == library && menuNode.Tag is Item { Kind: "Look" } look)
-                EditLookScenes(look.Id, library);
         };
         rename.Click += (_, _) =>
         {
@@ -82,7 +75,6 @@ public sealed partial class StudioForm
 
             add.Available = kind is not null;
             add.Text = $"Add {kind}";
-            editScenes.Available = node.Tag is Item { Kind: "Look" };
             rename.Available = duplicate.Available = delete.Available = manage;
             menuNode = node;
             menu.Show(library, location);
@@ -90,25 +82,13 @@ public sealed partial class StudioForm
         }
     }
 
-    private void EditLookScenes(Guid lookId, Control source)
-    {
-        if (busy || model.Project.Collections.FirstOrDefault(look => look.Id == lookId) is not { } look) return;
-        using var dialog = new LookScenesEditor(look, model.Project.Scenes);
-        if (dialog.ShowDialog(source.FindForm() ?? this) != DialogResult.OK) return;
-
-        var sceneIds = dialog.SceneIds;
-        if (!look.SceneIds.SequenceEqual(sceneIds))
-            Edit(() => model.EditCollection(lookId, current => current with { SceneIds = sceneIds }));
-    }
-
     private static string? GetAddableKind(TreeNode? node) =>
-        node is { Parent: null, Tag: string kind } && kind is "Look" or "Scene" or "Effect" ? kind : null;
+        node is { Parent: null, Tag: string kind } && kind is "Scene" or "Effect" ? kind : null;
 
     private void AddLibraryItem(string kind) => Edit(() =>
     {
         var id = kind switch
         {
-            "Look" => model.AddCollection(),
             "Scene" => model.AddScene(),
             "Effect" => model.AddEffect(),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
@@ -117,16 +97,16 @@ public sealed partial class StudioForm
         SelectLibrary();
     });
 
-    private static bool IsManageable(TreeNode? node) => node?.Tag is Item { Kind: "Look" or "Scene" or "Effect" };
+    private static bool IsManageable(TreeNode? node) => node?.Tag is Item { Kind: "Scene" or "Effect" };
 
     private bool ActivateSelectedLibraryItem(TreeNode node)
     {
         if (busy) return false;
-        bool restoredEditor = editorSceneSelection is not null;
+        bool restoredEditor = editorSceneSelection is not null || editorCueId is not null;
         if (restoredEditor) ActivateLibraryEditor();
         if (node.Tag is not Item item) return restoredEditor;
         if (item.Kind == "Effect") return true;
-        if (item.Kind == "Look" && liveMode.Checked && liveCollectionId != item.Id)
+        if (item.Kind == "Scene" && liveMode.Checked && liveSceneId != item.Id)
         {
             SelectLibrary();
             return true;
@@ -169,7 +149,6 @@ public sealed partial class StudioForm
             {
                 switch (item.Kind)
                 {
-                    case "Look": model.EditCollection(item.Id, look => look with { Name = name }); break;
                     case "Scene": model.EditScene(item.Id, scene => scene with { Name = name }); break;
                     case "Effect": model.EditEffect(item.Id, effect => effect with { Name = name }); break;
                 }
@@ -206,14 +185,9 @@ public sealed partial class StudioForm
         if (node?.TreeView != library || !IsManageable(node) || node.Tag is not Item item) return;
         Edit(() =>
         {
-            var id = item.Kind switch
-            {
-                "Look" => model.DuplicateCollection(item.Id),
-                "Scene" => model.DuplicateScene(item.Id),
-                _ => model.DuplicateEffect(item.Id)
-            };
+            var id = item.Kind == "Scene" ? model.DuplicateScene(item.Id) : model.DuplicateEffect(item.Id);
             RefreshTree(item with { Id = id });
-            SelectLibrary(activateLiveLook: !liveMode.Checked);
+            SelectLibrary(activateLiveScene: false);
         });
     }
 
@@ -227,12 +201,8 @@ public sealed partial class StudioForm
         }
 
         string message = $"Delete {item.Kind.ToLowerInvariant()} ‘{node.Text}’?";
-        if (item.Kind == "Scene")
-        {
-            int lookCount = model.Project.Collections.Count(look => look.SceneIds.Contains(item.Id));
-            if (lookCount > 0)
-                message += lookCount == 1 ? "\n\nThis will remove its link from 1 look." : $"\n\nThis will remove its links from {lookCount} looks.";
-        }
+        if (item.Kind == "Scene" && model.Project.Cues.Any(cue => cue.SceneId == item.Id))
+            message += "\n\nIts timeline cues will be removed. Undo restores the scene and its cues.";
         if (MessageBox.Show(library.FindForm() ?? this, message, "Delete Library item", MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
 
@@ -240,7 +210,6 @@ public sealed partial class StudioForm
         {
             switch (item.Kind)
             {
-                case "Look": model.RemoveCollection(item.Id); break;
                 case "Scene": model.RemoveScene(item.Id); break;
                 case "Effect": model.RemoveEffect(item.Id); break;
             }

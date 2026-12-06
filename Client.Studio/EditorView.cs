@@ -8,7 +8,7 @@ internal sealed class EditorView : Panel
     {
         Dock = DockStyle.Fill,
         Padding = new Padding(12),
-        Text = "Select an item in the Library or a row in Scene to edit it."
+        Text = "Select a Library item, Scene row, or timeline cue to edit it."
     };
     private readonly Label heading = new()
     {
@@ -77,14 +77,17 @@ internal sealed class EditorView : Panel
     {
         switch (value)
         {
+            case CueProperties cue:
+                AddChoice("Scene", () => cue.Scenes, () => cue.AssignedScene, scene => cue.AssignedScene = scene, scene => scene.Label);
+                AddReadOnly("Start (s)", () => cue.StartSeconds.ToString("0.###"));
+                if (cue.EndSeconds is not null)
+                {
+                    AddReadOnly("End (s)", () => cue.EndSeconds?.ToString("0.###") ?? "");
+                    AddReadOnly("Duration (s)", () => cue.DurationSeconds?.ToString("0.###") ?? "");
+                }
+                break;
             case NameProperties item:
                 AddText("Name", () => item.Name, name => item.Name = name);
-                if (item is LookProperties look)
-                {
-                    var editScenes = new Button { Text = "Edit scenes…", AutoSize = true };
-                    editScenes.Click += (_, _) => look.EditScenes();
-                    fields.Controls.Add(editScenes);
-                }
                 break;
             case EffectInspector effect:
                 AddText("Name", () => effect.Name, name => effect.Name = name);
@@ -107,6 +110,13 @@ internal sealed class EditorView : Panel
                 AddNumber("LED count", () => strip.LedCount, count => strip.LedCount = (int)count, ProjectValidator.MaxLedsPerStrip);
                 break;
         }
+    }
+
+    private void AddReadOnly(string caption, Func<string> get)
+    {
+        var input = new TextBox { ReadOnly = true };
+        AddField(caption, input);
+        refreshFields.Add(() => input.Text = get());
     }
 
     private void AddText(string caption, Func<string> get, Action<string> set)

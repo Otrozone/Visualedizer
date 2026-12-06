@@ -66,11 +66,19 @@ public sealed record Scene
     public List<EffectLayer> Layers { get; init; } = [];
 }
 
-public sealed record SceneCollection
+public enum CueOrigin { Manual, Generated }
+
+public sealed record Cue(Guid Id, double Time, Guid SceneId)
 {
-    public required Guid Id { get; init; }
-    public required string Name { get; init; }
-    public List<Guid> SceneIds { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? EndTime { get; init; }
+    public bool Enabled { get; init; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Locked { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public CueOrigin Origin { get; init; }
+
+    public bool IsActiveAt(double position) => Enabled && Time <= position && (EndTime is not double end || position < end);
 }
 
 internal static class CompositionValidator
@@ -83,7 +91,10 @@ internal static class CompositionValidator
             Require(id != Guid.Empty && ids.Add(id), "All entity IDs must be nonempty and globally unique.");
             Require(!string.IsNullOrWhiteSpace(name), "Library items and layers need a name.");
         }
-        Require(project.Effects is { Count: <= 1024 } && project.Scenes is { Count: <= 256 } && project.Collections is { Count: <= 256 }, "Library limits are 1024 effects, 256 scenes and 256 collections.");
+        const int maxScenes = 512;
+        const int maxLayersPerScene = 4096;
+        const int maxProjectLayers = 257 * maxLayersPerScene; // Each of 256 legacy looks could use every original layer.
+        Require(project.Effects is { Count: <= 1024 } && project.Scenes is { Count: <= maxScenes }, "Library limits are 1024 effects and 512 scenes.");
         var effects = new HashSet<Guid>();
         foreach (var effect in project.Effects!)
         {
@@ -102,9 +113,9 @@ internal static class CompositionValidator
         {
             Require(scene is not null, "A scene cannot be null.");
             Identity(scene!.Id, scene.Name); scenes.Add(scene.Id);
-            Require(scene.Layers is { Count: <= 256 }, "A scene supports at most 256 layers.");
+            Require(scene.Layers is { Count: <= maxLayersPerScene }, $"A scene supports at most {maxLayersPerScene} layers.");
             totalLayers += scene.Layers!.Count;
-            Require(totalLayers <= 4096, "A project supports at most 4096 layers.");
+            Require(totalLayers <= maxProjectLayers, $"A project supports at most {maxProjectLayers} layers.");
             foreach (var layer in scene.Layers)
             {
                 Require(layer is not null, "A layer cannot be null.");
@@ -120,12 +131,18 @@ internal static class CompositionValidator
                     Require(filter is not null && double.IsFinite(filter.Brightness) && filter.Brightness is >= 0 and <= 4 && double.IsFinite(filter.Saturation) && filter.Saturation is >= 0 and <= 4 && double.IsFinite(filter.HueDegrees) && filter.HueDegrees is >= -360 and <= 360, "Filter values must be finite: brightness/saturation 0–4, hue -360–360.");
             }
         }
-        foreach (var collection in project.Collections!)
+        Require(project.ActiveSceneId is null || scenes.Contains(project.ActiveSceneId.Value), "The active scene is missing.");
+        Require(project.DefaultLiveSceneId is null || scenes.Contains(project.DefaultLiveSceneId.Value), "The default live scene is missing.");
+        Require(project.Cues is not null, "Timeline cues are required.");
+        foreach (var cue in project.Cues!)
         {
-            Require(collection is not null, "A collection cannot be null.");
-            Identity(collection!.Id, collection.Name);
-            Require(collection.SceneIds is { Count: <= 256 } && collection.SceneIds.All(scenes.Contains) && collection.SceneIds.Distinct().Count() == collection.SceneIds.Count, "Collections need unique references to existing scenes (at most 256).");
+            Require(cue is not null && cue.Id != Guid.Empty && ids.Add(cue.Id), "Timeline cues need unique IDs.");
+            Require(double.IsFinite(cue!.Time) && cue.Time >= 0 && cue.Time < TimeSpan.MaxValue.TotalSeconds,
+                "Cue time must be a nonnegative number of seconds.");
+            Require(cue.EndTime is null || (cue.EndTime > cue.Time && cue.EndTime < TimeSpan.MaxValue.TotalSeconds),
+                "A duration cue needs a finite end time later than its start.");
+            Require(Enum.IsDefined(cue.Origin), "Cue origin is invalid.");
+            Require(scenes.Contains(cue.SceneId), "A timeline cue references a missing scene.");
         }
-        Require(project.ActiveCollectionId is null || project.Collections.Any(c => c.Id == project.ActiveCollectionId), "The active collection is missing.");
     }
 }

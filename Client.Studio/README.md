@@ -1,6 +1,6 @@
 # Visualedizer Studio
 
-Visualedizer Studio is a Windows desktop client for designing and previewing LED looks, reacting to audio or screen capture, and cueing lighting against local media. The WinForms app works in preview mode without a controller. **Start LEDs** sends the current preview to configured [Visualedizer controllers](../Server/README.md).
+Visualedizer Studio is a Windows desktop client for designing and previewing LED scenes, reacting to audio or screen capture, and cueing lighting against local media. The WinForms app works in preview mode without a controller. **Start LEDs** sends the current preview to configured [Visualedizer controllers](../Server/README.md).
 
 ## Build and run
 
@@ -18,15 +18,15 @@ For Visual Studio, open [Visualedizer.Studio.slnx](Visualedizer.Studio.slnx) wit
 
 ## Try the workspace
 
-Studio opens in **Live Input**. Select a look to preview it immediately. On first launch, switch to **Player** and press **Play / Pause** to see the look change at the cue markers in the 60-second demo. On later launches, Studio attempts to reopen the last project. Hardware output starts only when you choose **Start LEDs**.
+Studio opens in **Live Input**. Select a scene to preview it immediately. On first launch, switch to **Player** and press **Play / Pause** to see the scene change at the cue markers in the 60-second demo. On later launches, Studio attempts to reopen the last project. Hardware output starts only when you choose **Start LEDs**.
 
 Drag the dividers to resize panes. Drag a pane header to stack, split, or float it. **View → Reset Layout** restores the default workspace. Use **Themes** to switch between Light and Dark. Layout and theme preferences are stored per user.
 
-## Build a look
+## Build a scene
 
-A **look** is an ordered collection of scenes. A **scene** contains layers. Each layer targets one strip and can reference a shared **effect**. Editing the shared effect updates every layer that uses it. Linking a scene into multiple looks also shares its layers across those looks.
+A **scene** contains layers that can cover several strips. Each layer targets one strip and can reference a shared **effect**. Editing a shared effect updates every layer that uses it.
 
-1. Choose **+ Look**, then **+ Scene**. Select the look and choose **Edit scenes** in **Editor** or in the look's right-click menu. Link available scenes, unlink scenes from the look, or use **Move up** and **Move down** to change the order. The last scene renders over earlier scenes. Choose **Apply** to save the relationship changes as one undoable edit. Unlinked scenes stay in the Library.
+1. Choose **+ Scene** and name it in **Editor**.
 2. Choose **+ Effect**, then set its name and type in **Editor**. Open the **Effect** tab for its live preview and controls. If the tab is hidden, restore it with **View → Effect**. Right-click a layer and choose **Edit Effect** to select its shared effect in the Library and open the Effect view.
 3. With the scene selected for editing, select a strip heading or one of its layers. Select an effect in the Library and use **+ Layer** to add it at the top of that strip's group. To move a layer to another group, select its row and change **LED strip** in **Editor**.
 4. Use the layer arrows to change the order within a strip. Studio draws the top layer over the layers below it. Each layer has an enabled state, a zero-based **StartLed**, a **LedCount** of zero to extend to the end of the strip, opacity from 0 to 1, and Normal, Add, Multiply, or Screen blending.
@@ -37,28 +37,32 @@ The project format and renderer also support ordered brightness, saturation, and
 
 ### Manage Library items
 
-Select a look, scene, effect, controller, or strip in the **Library**, or select a layer or strip heading in **Scene**. **Editor** opens a form for common fields, and **Inspector** shows the same object's properties in a grid. Changes in either view update both. Stop LED output before editing hardware settings.
+Select a scene, effect, controller, or strip in the **Library**, or select a layer or strip heading in **Scene**. **Editor** opens a form for common fields, and **Inspector** shows the same object's properties in a grid. Changes in either view update both. Stop LED output before editing hardware settings.
 
-Right-click the **Looks**, **Scenes**, or **Effects** group to add an item to that group.
+Right-click the **Scenes** or **Effects** group to add an item to that group.
 
-Right-click a look, scene, or effect for **Rename**, **Duplicate**, or **Delete**. With the row selected, **F2** edits its name in place. Press **Enter** to save the name or **Esc** to cancel. **Delete** opens the deletion confirmation.
+Right-click a scene or effect for **Rename**, **Duplicate**, or **Delete**. With the row selected, **F2** edits its name in place. Press **Enter** to save the name or **Esc** to cancel. **Delete** opens the deletion confirmation.
 
-A copied look shares the original scenes. In Live Input, click its row or press **Enter** to preview it. A copied scene has its own layers, which use the original effects and strips. Delete a linked scene to remove it from every look that uses it. To delete an effect in use, reassign or remove its layers first. Deleting a look hides its timeline cues. Undo restores the look and its cues.
+A copied scene has its own layers, which use the original effects and strips. In Live Input, click the scene or press **Enter** to preview it. To delete an effect in use, reassign or remove its layers first. Deleting a scene removes its timeline cues. Undo restores the scene and its cues.
 
 ## Player and timeline
 
-In **Player**, use **Open media** inside the video pane to load a local audio or video file. Actual format support depends on its codecs and the WebView2 Runtime. When media is loaded, its playhead drives the timeline and effect timing. The 60-second demo transport is available without a media file.
+In **Player**, use **Open media** inside the video pane to load a local audio or video file, or **Clear media** to remove the link from the project. Actual format support depends on its codecs and the WebView2 Runtime. When media is loaded, its playhead drives the timeline and effect timing. The demo transport is available without a media file.
 
-- Click the ruler to seek. Select a look, position the playhead, then choose **+ Cue** to place a marker.
+- Click the ruler to seek. Select a scene, position the playhead, then choose **+ Cue** to place a marker.
+- Choose **+ Duration Cue** to place a five-second rectangle at the playhead, shortened if the media ends sooner. Drag the middle to move it or either edge to resize it. Select a marker or rectangle to see its timing and change its assigned Scene in **Editor**.
 - Drag a cue diamond to change its time. Select a diamond and use **Remove cue** to delete it.
-- Studio uses the latest cue at or before the playhead, including after a backward seek. Before the first cue, it uses the project's active look. Effect time starts at the active cue.
+- Turn on **Snap** to align cue edits to the playhead or another cue’s start or end. Moving a duration cue snaps the nearer edge and keeps its length.
+- Middle-drag the timeline to pan. Scroll over the ruler or cue lane to zoom around the pointer. **Zoom in** and **Zoom out** use the center of the visible range, and **Fit** shows the full duration.
+- Turn on **Follow playhead** to keep the playhead visible during playback and after seeking. It starts off so you can inspect any part of the timeline while playback continues.
+- Studio uses the active cue with the latest start. Point cues stay active from their start, and duration cues stay active until their end. When a duration cue ends, an earlier cue can resume. The LEDs stay off when no cue is active. Effect time is measured from the cue's start.
 - A layer with **Use video row** enabled gets its colors from the middle row of the video. **Audio brightness** scales the layer by media Volume, Bass, Mid, or Treble.
 
 The player supports local files and manually placed cues. Automatic music analysis, generated cues, and look-ahead rules are outside the current workflow.
 
 ## Live audio and screen input
 
-Switch to **Live Input** and select a look. The demo's **Audio + video input** look routes the screen row and audio brightness to separate strips so you can see both at once.
+Switch to **Live Input** and select a scene. The demo's **Audio + video input** scene routes the screen row and audio brightness to separate strips so you can see both at once.
 
 | Control | What it does |
 | --- | --- |
@@ -71,7 +75,7 @@ Switch to **Live Input** and select a look. The demo's **Audio + video input** l
 
 The **Audio Level** effect fills the layer's LED range using the selected RMS, Bass, Mid, or Treble **Output %**. Choose a fill direction, a solid, gradient, or rainbow foreground, and a background color. The same **Low % / Max %** settings also control this effect when it uses media audio in Player.
 
-If the meters move but the LEDs do not react in preview, check that the active look includes the scene and that the layer uses **Audio Level** or has **Audio brightness** configured. A row-based layer needs video in Player or an enabled screen capture in Live Input to receive colors.
+If the meters move but the LEDs do not react in preview, select the scene you want to run and check that its layer uses **Audio Level** or has **Audio brightness** configured. A row-based layer needs video in Player or an enabled screen capture in Live Input to receive colors.
 
 ## Connect LED controllers
 
@@ -89,7 +93,9 @@ Project limits are **32 controllers**, **8 strips per controller**, **16,384 LED
 
 **File → Save** (**Ctrl+S**) updates the current project file or asks for a filename on the first save. **File → Save As** (**Ctrl+Shift+S**) asks for a filename and makes that file the current project. **File → Open project** (**Ctrl+O**) opens a Studio JSON file.
 
-Projects save in format version 3. Studio opens version 1 and 2 files and fills in missing Live Input settings, using your previous audio ranges if available. Projects include device settings, strips, effects, scenes, looks, layer input bindings, and Live Input capture settings. Timeline cues, loaded media, and playhead position belong to the current session. Opening another project clears the timeline cues and stops LED output.
+Projects save in format version 6. Studio opens versions 1 through 5 and treats cues saved in older projects as point cues. Studio turns each saved Look from versions 1 through 3 into a Scene with the Look's name and layer order. A Look that was the sole user of a single Scene takes that Scene's place. Multi-scene Looks get their own layers while effects stay shared. Studio also fills in missing Live Input settings, using your previous audio ranges if available.
+
+The project saves the timeline cues and a link to the selected media file. Media in the project folder or its subfolders uses a relative path, so you can move those files together. When you reopen the project, playback starts paused at the beginning and LED output is stopped. If the file moved, use **Open media** to relink it. The saved cues remain available.
 
 **Edit → Undo** (**Ctrl+Z**) and **Redo** (**Ctrl+Y**) apply to project edits. The project title shows an asterisk when there are unsaved changes.
 
@@ -100,7 +106,7 @@ Projects save in format version 3. Studio opens version 1 and 2 files and fills 
 | The video pane reports that preview is unavailable | Check that the WebView2 Runtime is installed. The demo transport can still preview effects. |
 | A local file opens but cannot play | Try a file encoded with codecs supported by the installed WebView2 Runtime. Studio plays the file as provided. |
 | Live audio meters stay at zero | Select the playback device that is receiving audio, enable **Capture audio**, and play audio through that device. |
-| A look appears black | Verify that it contains the scene, that the layer and target strip are enabled, and that bound audio or video inputs have a signal. |
+| A scene appears black | Verify that the scene has layers, that the layer and target strip are enabled, and that bound audio or video inputs have a signal. |
 | Discovery fails | Check the controller address and HTTP port. If discovery works but LEDs stay dark, check the WebSocket port and compare the project strip counts with the controller. |
 
 ## Source layout

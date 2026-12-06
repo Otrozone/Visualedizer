@@ -6,23 +6,33 @@ public static class SceneRenderer
 {
     private static readonly IEffectRenderer effectRenderer = new BasicEffectRenderer();
     public static IReadOnlyList<DeviceFrame> Render(StudioProject project) => Render(project, TimeSpan.Zero);
+    public static IReadOnlyList<DeviceFrame> RenderTimeline(StudioProject project, double position, ReactiveInput input = default)
+    {
+        var cue = CueScheduler.Evaluate(project.Cues, position);
+        return cue is null
+            ? SolidColorRenderer.RenderBlack(project)
+            : Render(project with { ActiveSceneId = cue.SceneId }, TimeSpan.FromSeconds(position - cue.Time), input);
+    }
+
     // Pure deterministic rendering for tests and future media state reconstruction.
     public static IReadOnlyList<DeviceFrame> Render(StudioProject project, TimeSpan position, ReactiveInput input = default)
     {
         ProjectValidator.Validate(project);
         if (position < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(position));
         var speeds = project.Effects.ToDictionary(e => e.Id, e => e.Speed);
-        var cycles = project.Scenes.SelectMany(s => s.Layers).Where(l => l.EffectId is not null).ToDictionary(l => l.Id, l => position.TotalSeconds * speeds[l.EffectId!.Value]);
-        return RenderWithCycles(project, id => cycles.GetValueOrDefault(id), input);
+        var cycles = ActiveScene(project)?.Layers.Where(l => l.EffectId is not null)
+            .ToDictionary(l => l.Id, l => position.TotalSeconds * speeds[l.EffectId!.Value]);
+        return RenderWithCycles(project, id => cycles?.GetValueOrDefault(id) ?? 0, input);
     }
+
+    internal static Scene? ActiveScene(StudioProject project) => project.Scenes.FirstOrDefault(scene => scene.Id == project.ActiveSceneId);
+
     internal static IReadOnlyList<DeviceFrame> RenderWithCycles(StudioProject project, Func<Guid, double> cycles, ReactiveInput input = default)
     {
-        if (project.ActiveCollectionId is null) return SolidColorRenderer.Render(project);
+        if (ActiveScene(project) is not { } scene) return SolidColorRenderer.Render(project);
         var effects = project.Effects.ToDictionary(e => e.Id);
-        var scenes = project.Scenes.ToDictionary(s => s.Id);
-        var collection = project.Collections.Single(c => c.Id == project.ActiveCollectionId);
         // The first row in each scene is the top layer and composites last within that scene.
-        var layers = collection.SceneIds.SelectMany(id => scenes[id].Layers.AsEnumerable().Reverse()).Where(l => l.Enabled).ToLookup(l => l.StripId);
+        var layers = scene.Layers.AsEnumerable().Reverse().Where(l => l.Enabled).ToLookup(l => l.StripId);
         return project.Devices.Select(device =>
         {
             var bytes = new byte[device.Strips.Sum(s => s.LedCount) * 3];
