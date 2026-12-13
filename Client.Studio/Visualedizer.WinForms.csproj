@@ -17,7 +17,7 @@
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <Compile Update="StudioForm.cs" SubType="Form" />
     <Compile Update="StudioForm.Designer.cs" DependentUpon="StudioForm.cs" />
-    <Content Include="Media/player.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Media/player.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The WebView2 package adds both desktop adapters. This app uses only WinForms. -->
   <Target Name="RemoveWebViewWpfReference" BeforeTargets="ResolveAssemblyReferences">

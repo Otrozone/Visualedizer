@@ -11,6 +11,7 @@ internal sealed class VideoPreview : UserControl
 {
     private const string Origin = "https://studio-preview.example";
     private const string Page = Origin + "/player.html";
+    private readonly PlayerAnalysisPanel analysis = new() { Dock = DockStyle.Top };
     private readonly WebView2 player = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = SystemColors.Window };
     private readonly Label status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Text = "Starting video preview…" };
     private string? mediaPath;
@@ -18,16 +19,21 @@ internal sealed class VideoPreview : UserControl
     private bool pageReady;
     private bool playOnLoad;
     private string? previewError;
-    public event Action<string, double, double, string?>? TransportChanged;
+    public event Action<string, double, double, double, string?>? TransportChanged;
     public event Action<ReactiveInput>? InputChanged;
     public event Action? OpenRequested;
+    public event Action<AudioAnalysis?>? AnalysisChanged;
 
     public VideoPreview()
     {
         BackColor = SystemColors.Window;
         ForeColor = SystemColors.WindowText;
-        Controls.Add(status);
-        Controls.Add(player);
+        var playback = new Panel { Dock = DockStyle.Fill };
+        playback.Controls.Add(status);
+        playback.Controls.Add(player);
+        Controls.Add(playback);
+        Controls.Add(analysis);
+        analysis.AnalysisChanged += result => AnalysisChanged?.Invoke(result);
         status.BringToFront();
     }
 
@@ -109,6 +115,7 @@ internal sealed class VideoPreview : UserControl
                     InputChanged?.Invoke(new(new AudioLevels(audio[0].GetDouble(), audio[1].GetDouble(), audio[2].GetDouble(), audio[3].GetDouble()), row));
                 }
                 TransportChanged?.Invoke(kind, data.GetProperty("position").GetDouble(), data.GetProperty("duration").GetDouble(),
+                    data.GetProperty("playbackRate").GetDouble(),
                     data.TryGetProperty("detail", out var detail) ? detail.GetString() : null);
             };
             core.NavigationCompleted += (_, e) =>
@@ -142,13 +149,14 @@ internal sealed class VideoPreview : UserControl
 
     public void SetMedia(string? path, bool play = false)
     {
+        _ = analysis.SetMediaAsync(path);
         mediaPath = path;
         playOnLoad = play;
         mediaRequest++;
         if (path is not null && previewError is not null)
         {
             playOnLoad = false;
-            TransportChanged?.Invoke("error", 0, 0, previewError);
+            TransportChanged?.Invoke("error", 0, 0, 0, previewError);
             return;
         }
         PublishMedia();
@@ -161,7 +169,7 @@ internal sealed class VideoPreview : UserControl
         previewError = detail;
         status.Text = detail;
         status.BringToFront();
-        if (mediaPath is not null) TransportChanged?.Invoke("error", 0, 0, detail);
+        if (mediaPath is not null) TransportChanged?.Invoke("error", 0, 0, 0, detail);
     }
 
     private void PublishMedia()

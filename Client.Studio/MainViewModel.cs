@@ -21,11 +21,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool CanUndo => undo.Count > 0;
     public bool CanRedo => redo.Count > 0;
     public MainViewModel(IProjectStore? store = null, IDeviceDiscovery? discovery = null, IDeviceSocketFactory? sockets = null,
-        Func<IReadOnlyList<DeviceFrame>>? renderedFrames = null)
+        Func<IReadOnlyList<DeviceFrame>>? renderedFrames = null, bool useExternalFrames = false)
     {
         this.store = store ?? new JsonProjectStore();
         this.discovery = discovery ?? new LegacyDiscovery();
-        output = new(sockets ?? new LegacySocketFactory(), discovery: this.discovery, playback: playback, renderedFrames: renderedFrames);
+        output = new(sockets ?? new LegacySocketFactory(), discovery: this.discovery, playback: playback,
+            renderedFrames: renderedFrames, useExternalFrames: useExternalFrames);
         output.Update(Project);
         output.StatusChanged += status => { deviceStatuses[status.DeviceId] = status; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DeviceStatus))); };
         savedDocument = Document(Project);
@@ -55,6 +56,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         Notify();
     }
     public IReadOnlyList<DeviceFrame> Render() => playback.Render();
+    public void OfferRenderedFrames(IReadOnlyList<DeviceFrame> frames) => output.OfferRenderedFrames(frames);
     public void Undo() => NavigateHistory(undo, redo);
     public void Redo() => NavigateHistory(redo, undo);
     private void NavigateHistory(List<string> from, List<string> to)

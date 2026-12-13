@@ -52,6 +52,7 @@ partial class StudioForm
     private ToolStripButton timelineFitItem = null!;
     private ToolStripButton timelineFollowItem = null!;
     private ToolStripButton timelineSnapItem = null!;
+    private ToolStripButton timelineBeatSnapItem = null!;
     private Panel libraryPane = null!;
     private Label libraryPaneHeading = null!;
     private Panel layerPane = null!;
@@ -173,6 +174,8 @@ partial class StudioForm
         timelineFollowItem.Name = "timelineFollowItem";
         timelineSnapItem = new ToolStripButton();
         timelineSnapItem.Name = "timelineSnapItem";
+        timelineBeatSnapItem = new ToolStripButton();
+        timelineBeatSnapItem.Name = "timelineBeatSnapItem";
         libraryPane = new Panel();
         libraryPane.Name = "libraryPane";
         libraryPaneHeading = new Label();
@@ -313,8 +316,12 @@ partial class StudioForm
         timelineSnapItem.Text = "Snap";
         timelineSnapItem.ToolTipText = "Snap cue edits to the playhead and other cues";
         timelineSnapItem.CheckOnClick = true;
+        timelineBeatSnapItem.Text = "Snap to beats";
+        timelineBeatSnapItem.ToolTipText = "Snap cue creation and edits to nearby detected or filled beats";
+        timelineBeatSnapItem.CheckOnClick = true;
         timelineTools.Items.AddRange(new ToolStripItem[] { playPauseItem, toStartItem, addCueItem, addDurationCueItem, removeCueItem,
-            timelineSnapItem, new ToolStripSeparator(), timelineZoomInItem, timelineZoomOutItem, timelineFitItem, timelineFollowItem });
+            timelineSnapItem, timelineBeatSnapItem, new ToolStripSeparator(),
+            timelineZoomInItem, timelineZoomOutItem, timelineFitItem, timelineFollowItem });
         libraryPane.Dock = DockStyle.Fill;
         libraryPaneHeading.Text = "LIBRARY";
         libraryPaneHeading.Dock = DockStyle.Top;

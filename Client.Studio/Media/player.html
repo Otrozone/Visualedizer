@@ -97,6 +97,8 @@ const send = (kind, detail) => {
     const hasMedia = kind !== 'loading' && kind !== 'error';
     chrome.webview.postMessage({
         kind, request, detail, position: video.currentTime, duration: Number.isFinite(video.duration) ? video.duration : 0,
+        playbackRate: !video.paused && !video.ended && !video.seeking && video.readyState >= 3 && kind !== 'waiting'
+            ? video.playbackRate : 0,
         audio: hasMedia ? audioLevels() : [0, 0, 0, 0], row: hasMedia ? videoRow() : []
     });
 };
@@ -124,7 +126,7 @@ function play() {
 }
 
 const isCurrentSource = () => url && video.currentSrc === url;
-for (const name of ['loadedmetadata','loadeddata','durationchange','seeked','pause','ended','play']) {
+for (const name of ['loadedmetadata','loadeddata','durationchange','seeking','seeked','pause','ended','play','playing','waiting','ratechange']) {
     video.addEventListener(name, () => {
         if (!isCurrentSource() || (name === 'ended' && !video.ended)) return;
         if (name === 'play') status.textContent = mediaName;

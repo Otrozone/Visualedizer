@@ -13,9 +13,11 @@ public sealed partial class StudioForm : Form
     private EditorView editor = null!;
     private EffectEditor effectEditor = null!;
     private readonly Stopwatch demoClock = new();
-    private readonly System.Windows.Forms.Timer timer = new() { Interval = 50 };
+    private PeriodicTimer? frameTimer;
     private Guid? sceneId, stripId, layerId, liveSceneId;
     private double position, demoStart, duration = 60;
+    private double playerPosition, playerPlaybackRate;
+    private long playerPositionStamp;
     private bool mediaLoaded, updating, busy;
     private string? playerMediaPath;
     private bool closing, closePending;
@@ -28,7 +30,7 @@ public sealed partial class StudioForm : Form
         InitializeComponent();
         if (System.ComponentModel.LicenseManager.UsageMode == System.ComponentModel.LicenseUsageMode.Designtime) return;
 
-        model = new MainViewModel(renderedFrames: () => Volatile.Read(ref frames));
+        model = new MainViewModel(useExternalFrames: true);
         editor = new EditorView();
         effectEditor = new EffectEditor();
         video = new VideoPreview { Dock = DockStyle.Fill };
@@ -56,18 +58,19 @@ public sealed partial class StudioForm : Form
         WirePlaylist();
         WireTimeline();
         WireInputModes();
+        WireRenderRate();
         WireThemes();
         SeedDemo();
         RefreshStudio(sceneId is Guid initialScene ? new Item("Scene", initialScene) : null);
         video.TransportChanged += MediaChanged;
         video.InputChanged += input => rawPlayerInput = input;
+        video.AnalysisChanged += timeline.SetAudioAnalysis;
         video.OpenRequested += () => ImportMedia(addToPlaylist: true, open: true);
         output.Paint += PaintOutput;
-        timer.Tick += (_, _) => Tick();
+        Shown += async (_, _) => await RunFrameLoopAsync();
         Shown += async (_, _) =>
         {
             docking?.ShowFloatingWindows();
-            timer.Start();
             var path = RecentProject.Read();
             if (!string.IsNullOrWhiteSpace(path))
                 await OpenProjectFromPath(path);
@@ -101,7 +104,7 @@ public sealed partial class StudioForm : Form
                 closing = false;
             }
         };
-        FormClosed += (_, _) => { timer.Dispose(); StopCapture(); };
+        FormClosed += (_, _) => { frameTimer?.Dispose(); StopCapture(); };
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -189,6 +192,51 @@ public sealed partial class StudioForm : Form
             lightItem.Checked = Application.ColorMode == SystemColorMode.Classic;
             darkItem.Checked = Application.ColorMode == SystemColorMode.Dark;
         }
+    }
+
+    private void WireRenderRate()
+    {
+        var item = new ToolStripMenuItem("&Render rate…");
+        configurationMenu.DropDownItems.Add(item);
+        configurationMenu.DropDownOpening += (_, _) => item.Enabled = !busy;
+        item.Click += (_, _) =>
+        {
+            if (busy) return;
+            using var dialog = new Form
+            {
+                Text = "Project render rate",
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                AutoScaleMode = AutoScaleMode.Dpi,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimizeBox = false,
+                MaximizeBox = false,
+                ShowInTaskbar = false
+            };
+            var rate = new NumericUpDown
+            {
+                AccessibleName = "Frames per second",
+                Minimum = 1,
+                Maximum = ProjectValidator.MaxFramesPerSecond,
+                Value = model.Project.FramesPerSecond,
+                Width = 70
+            };
+            var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true };
+            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+            var fields = new FlowLayoutPanel { AutoSize = true, Padding = new Padding(12), WrapContents = false };
+            fields.Controls.AddRange(new Control[]
+            {
+                new Label { Text = "Frames per second", AutoSize = true, Anchor = AnchorStyles.Left },
+                rate, ok, cancel
+            });
+            dialog.Controls.Add(fields);
+            dialog.AcceptButton = ok;
+            dialog.CancelButton = cancel;
+            dialog.ActiveControl = rate;
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                Edit(() => model.Edit(project => project with { FramesPerSecond = (int)rate.Value }));
+        };
     }
 
     private void ApplyLayerGridColors()
@@ -310,6 +358,7 @@ public sealed partial class StudioForm : Form
         timelineFitItem.Click += (_, _) => timeline.FitToDuration();
         timelineFollowItem.CheckedChanged += (_, _) => timeline.FollowPlayhead = timelineFollowItem.Checked;
         timelineSnapItem.CheckedChanged += (_, _) => timeline.SnapEnabled = timelineSnapItem.Checked;
+        timelineBeatSnapItem.CheckedChanged += (_, _) => timeline.BeatSnapEnabled = timelineBeatSnapItem.Checked;
         addCueItem.Click += (_, _) => AddTimelineCue(hasDuration: false);
         addDurationCueItem.Click += (_, _) => AddTimelineCue(hasDuration: true);
         removeCueItem.Click += (_, _) =>
@@ -331,14 +380,19 @@ public sealed partial class StudioForm : Form
         if (busy || (loadedTrackId is not null && !mediaLoaded)) return;
         if (sceneId is not Guid id) { status.Text = "Select a scene in the Library first."; return; }
 
-        double? endTime = hasDuration ? Math.Min(position + 5, mediaLoaded ? duration : Math.BitDecrement(TimeSpan.MaxValue.TotalSeconds)) : null;
-        if (endTime <= position)
+        double start = timeline.SnapCueTimeToBeat(position, 0, hasDuration && mediaLoaded ? Math.BitDecrement(duration) : duration);
+        double limit = mediaLoaded ? duration : Math.BitDecrement(TimeSpan.MaxValue.TotalSeconds);
+        double? endTime = hasDuration ? Math.Min(start + 5, limit) : null;
+        if (endTime <= start)
         {
             status.Text = "There is no room to add a duration cue at the end of the timeline.";
             return;
         }
 
-        var cue = new Cue(Guid.NewGuid(), position, id) { EndTime = endTime };
+        if (endTime is double end)
+            endTime = timeline.SnapCueTimeToBeat(end, Math.BitIncrement(start), limit);
+
+        var cue = new Cue(Guid.NewGuid(), start, id) { EndTime = endTime };
         Edit(() =>
         {
             model.EditCues(loadedTrackId, cues => [.. cues, cue]);
@@ -413,6 +467,8 @@ public sealed partial class StudioForm : Form
 
     private void RefreshStudio(Item? preferred = null)
     {
+        if (frameTimer is not null && frameTimer.Period != FramePeriod)
+            frameTimer.Period = FramePeriod;
         ApplyLiveInputSettings();
         SyncPlayerMedia();
         RefreshPlaylist();
@@ -435,6 +491,7 @@ public sealed partial class StudioForm : Form
         RefreshEditor();
         UpdateMarkers();
         UpdateProjectTitle();
+        RenderPreview();
     }
 
     private void UpdateProjectTitle() => Text = $"Visualedizer Studio  ·  {model.Project.Name}{(model.IsDirty ? " *" : "")}";
@@ -621,9 +678,25 @@ public sealed partial class StudioForm : Form
         timeline.Invalidate();
         RenderPreview();
     }
+    private TimeSpan FramePeriod => TimeSpan.FromSeconds(1d / model.Project.FramesPerSecond);
+
+    private async Task RunFrameLoopAsync()
+    {
+        using var timer = new PeriodicTimer(FramePeriod);
+        frameTimer = timer;
+        while (await timer.WaitForNextTickAsync() && !IsDisposed)
+        {
+            Tick();
+            model.OfferRenderedFrames(frames);
+        }
+        frameTimer = null;
+    }
+
     private void Tick()
     {
         if (liveMode.Checked) SampleLiveInput();
+        else if (mediaLoaded && playerPlaybackRate > 0)
+            position = Math.Min(duration, playerPosition + Stopwatch.GetElapsedTime(playerPositionStamp).TotalSeconds * playerPlaybackRate);
         if (demoClock.IsRunning)
         {
             position = Math.Min(duration, demoStart + demoClock.Elapsed.TotalSeconds);
@@ -634,7 +707,6 @@ public sealed partial class StudioForm : Form
     private void RenderPreview()
     {
         var project = model.Project;
-        // The frame loop feeds both the Studio preview and any active LED output.
         if (!busy && effectEditor.ColorDraft is { } draft)
             project = project with
             {
@@ -646,13 +718,13 @@ public sealed partial class StudioForm : Form
         {
             var liveScene = project.Scenes.Any(scene => scene.Id == liveSceneId)
                 ? liveSceneId : project.DefaultLiveSceneId ?? project.ActiveSceneId;
-            Volatile.Write(ref frames, SceneRenderer.Render(project with { ActiveSceneId = liveScene }, liveClock.Elapsed, input));
+            frames = SceneRenderer.Render(project with { ActiveSceneId = liveScene }, liveClock.Elapsed, input);
             time.Text = $"LIVE  {Timeline.FormatTime(liveClock.Elapsed.TotalSeconds)}";
             output.Invalidate();
             return;
         }
         IReadOnlyList<Cue> cues = loadedTrackId is not null && !mediaLoaded ? [] : TimelineCues;
-        Volatile.Write(ref frames, SceneRenderer.RenderTimeline(project, cues, position, input));
+        frames = SceneRenderer.RenderTimeline(project, cues, position, input);
         timeline.Duration = duration;
         timeline.Position = position;
         timeline.Invalidate();
@@ -663,7 +735,11 @@ public sealed partial class StudioForm : Form
     {
         if (loadedTrackId is not null && !mediaLoaded) return;
         position = Math.Clamp(seconds, 0, duration);
-        if (mediaLoaded) video.Send("seek", position);
+        if (mediaLoaded)
+        {
+            playerPlaybackRate = 0;
+            video.Send("seek", position);
+        }
         else if (demoClock.IsRunning)
         {
             demoStart = position;
@@ -693,6 +769,7 @@ public sealed partial class StudioForm : Form
     {
         rawPlayerInput = default;
         demoClock.Reset();
+        playerPlaybackRate = 0;
         mediaLoaded = false;
         position = 0;
         duration = loadedTrackId is null ? DemoDuration() : 0;
@@ -707,7 +784,7 @@ public sealed partial class StudioForm : Form
         addCueItem.Enabled = addDurationCueItem.Enabled = toStartItem.Enabled = ready;
     }
 
-    private void MediaChanged(string kind, double at, double length, string? error)
+    private void MediaChanged(string kind, double at, double length, double playbackRate, string? error)
     {
         if (loadedTrackId is null) return;
         if (kind == "error")
@@ -730,7 +807,9 @@ public sealed partial class StudioForm : Form
             bool first = !mediaLoaded;
             mediaLoaded = true;
             duration = length;
-            position = Math.Clamp(at, 0, length);
+            position = playerPosition = Math.Clamp(at, 0, length);
+            playerPlaybackRate = playbackRate;
+            playerPositionStamp = Stopwatch.GetTimestamp();
             if (first)
             {
                 timeline.Duration = length;

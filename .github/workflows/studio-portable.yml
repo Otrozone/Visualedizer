@@ -1,0 +1,52 @@
+name: Studio portable ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ffmpeg:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Windows x64 cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 nasm
+      - name: Build FFmpeg and ffprobe
+        run: bash Client.Studio/scripts/build-ffmpeg-win-x64.sh ffmpeg-win-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-ffmpeg-win-x64
+          path: ffmpeg-win-x64/
+          if-no-files-found: error
+
+  portable:
+    needs: ffmpeg
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        id: dotnet
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: studio-ffmpeg-win-x64
+          path: ffmpeg-win-x64
+      - name: Publish Studio and verify bundled audio tools
+        shell: pwsh
+        env:
+          STUDIO_DOTNET_SDK: ${{ steps.dotnet.outputs.dotnet-version }}
+        run: |
+          @{ sdk = @{ version = $env:STUDIO_DOTNET_SDK; rollForward = 'disable' } } |
+            ConvertTo-Json | Set-Content -LiteralPath global.json
+          ./Client.Studio/scripts/New-PortableZip.ps1 -FfmpegBuildDirectory ./ffmpeg-win-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Visualedizer-Studio-win-x64
+          path: Client.Studio/bin/portable/Visualedizer-Studio-win-x64.zip
+          if-no-files-found: error
+          compression-level: 0

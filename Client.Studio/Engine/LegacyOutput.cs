@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Visualedizer.Core;
 
 namespace Visualedizer.Engine;
@@ -203,16 +204,20 @@ public sealed class LegacyDeviceOutput : IDeviceOutput
 }
 
 public sealed class LegacyOutputController(IDeviceSocketFactory factory, OutputTiming? timing = null, IDeviceDiscovery? discovery = null, ScenePlayback? playback = null,
-    Func<IReadOnlyList<DeviceFrame>>? renderedFrames = null)
+    Func<IReadOnlyList<DeviceFrame>>? renderedFrames = null, bool useExternalFrames = false)
 {
     private readonly ScenePlayback playback = playback ?? new();
     private readonly SemaphoreSlim lifecycle = new(1, 1);
     private StudioProject? project;
     private List<IDeviceOutput> outputs = [];
     private CancellationTokenSource? producerCancellation;
+    private ChannelWriter<IReadOnlyList<DeviceFrame>>? frameWriter;
     private Task? producer;
     public bool IsRunning => producerCancellation is not null;
     public event Action<DeviceOutputStatus>? StatusChanged;
+
+    public void OfferRenderedFrames(IReadOnlyList<DeviceFrame> frames) =>
+        Volatile.Read(ref frameWriter)?.TryWrite(frames);
 
     public static string TargetSignature(StudioProject project) => string.Join("|", project.Devices.Select(d => $"{d.Id}:{d.Host}:{d.HttpPort}:{d.WebSocketPort}:" + string.Join(",", d.Strips.OrderBy(s => s.HardwareIndex).Select(s => $"{s.HardwareIndex}={s.LedCount}"))));
     public void Update(StudioProject candidate)
@@ -239,9 +244,34 @@ public sealed class LegacyOutputController(IDeviceSocketFactory factory, OutputT
             outputs = candidate.Devices.Select(d => (IDeviceOutput)new LegacyDeviceOutput(
                 d, factory, timing ?? new(), status => StatusChanged?.Invoke(status), discovery)).ToList();
             producerCancellation = new();
-            producer = Task.Run(() => ProduceAsync(producerCancellation.Token));
+            var token = producerCancellation.Token;
+            if (useExternalFrames)
+            {
+                var channel = Channel.CreateBounded<IReadOnlyList<DeviceFrame>>(new BoundedChannelOptions(1)
+                {
+                    SingleReader = true,
+                    FullMode = BoundedChannelFullMode.DropOldest
+                });
+                Volatile.Write(ref frameWriter, channel.Writer);
+                producer = Task.Run(() => ForwardFramesAsync(channel.Reader, token));
+            }
+            else
+                producer = Task.Run(() => ProduceAsync(token));
         }
         finally { lifecycle.Release(); }
+    }
+
+    private async Task ForwardFramesAsync(ChannelReader<IReadOnlyList<DeviceFrame>> reader, CancellationToken token)
+    {
+        try
+        {
+            await foreach (var frames in reader.ReadAllAsync(token).ConfigureAwait(false))
+            {
+                token.ThrowIfCancellationRequested();
+                OfferFrames(Volatile.Read(ref project)!, frames);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private async Task ProduceAsync(CancellationToken token)
@@ -252,21 +282,27 @@ public sealed class LegacyOutputController(IDeviceSocketFactory factory, OutputT
             {
                 token.ThrowIfCancellationRequested();
                 var snapshot = Volatile.Read(ref project)!;
-                var frames = renderedFrames?.Invoke() ?? playback.Render();
-                if (frames.Count == snapshot.Devices.Count)
-                    for (var i = 0; i < outputs.Count; i++)
-                        if (frames[i].DeviceId == snapshot.Devices[i].Id) outputs[i].Offer(frames[i].Rgb);
+                OfferFrames(snapshot, renderedFrames?.Invoke() ?? playback.Render());
                 await Task.Delay(TimeSpan.FromSeconds(1d / snapshot.FramesPerSecond), token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
+
+    private void OfferFrames(StudioProject snapshot, IReadOnlyList<DeviceFrame> frames)
+    {
+        if (frames.Count != snapshot.Devices.Count) return;
+        for (var i = 0; i < outputs.Count; i++)
+            if (frames[i].DeviceId == snapshot.Devices[i].Id) outputs[i].Offer(frames[i].Rgb);
+    }
+
     public async Task StopAsync()
     {
         await lifecycle.WaitAsync().ConfigureAwait(false);
         try
         {
             if (producerCancellation is null) return;
+            Interlocked.Exchange(ref frameWriter, null)?.TryComplete();
             producerCancellation.Cancel();
             var stoppingOutputs = Task.WhenAll(outputs.Select(output => output.StopAsync()));
             try { if (producer is not null) await producer.ConfigureAwait(false); }

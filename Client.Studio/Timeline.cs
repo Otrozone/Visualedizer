@@ -4,7 +4,7 @@ using Visualedizer.Core;
 
 namespace Visualedizer.WinForms;
 
-public sealed class Timeline : Control
+public sealed partial class Timeline : Control
 {
     private const int Gutter = 88;
     private const int DurationTop = 53;
@@ -65,6 +65,9 @@ public sealed class Timeline : Control
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool SnapEnabled { get; set; }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool BeatSnapEnabled { get; set; }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public IReadOnlyList<(Cue Cue, string Name)> Markers { get; set; } = [];
@@ -135,6 +138,7 @@ public sealed class Timeline : Control
         g.DrawLine(grid, Gutter, 0, Gutter, Height);
         TextRenderer.DrawText(g, "TIME", Font, new Point(9, 8), ForeColor);
         TextRenderer.DrawText(g, "LED CUES", Font, new Point(9, 45), ForeColor);
+        DrawAudioAnalysisLabels(g, grid);
         if (ClientSize.Width <= Gutter) return;
 
         var viewport = g.Save();
@@ -173,6 +177,7 @@ public sealed class Timeline : Control
                 TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
                 TextFormatFlags.PreserveGraphicsClipping);
         }
+        DrawAudioAnalysis(g);
         if (IsVisibleTime(position))
             g.DrawLine(playhead, X(position), 23, X(position), Height);
         if (dragging?.SnapTarget is double target)
@@ -217,8 +222,10 @@ public sealed class Timeline : Control
 
     private double? FindSnapTarget(Guid cueId, double time, double min, double max)
     {
-        double? nearest = null;
-        double distanceLimit = SnapRadius * visibleDuration / Span;
+        double? nearest = FindBeatSnapTarget(time, Math.Max(min, viewStart), Math.Min(max, Math.BitIncrement(ViewEnd)));
+        if (!SnapEnabled) return nearest;
+
+        double distanceLimit = nearest is double beat ? Math.Abs(beat - time) : SnapRadius * visibleDuration / Span;
         void Check(double target)
         {
             if (target < min || target > max || !IsVisibleTime(target)) return;
@@ -243,7 +250,7 @@ public sealed class Timeline : Control
         var cue = drag.Original;
         snapTarget = null;
         if (x == drag.StartX) return cue;
-        bool snap = SnapEnabled && x >= Gutter && x <= Gutter + Span;
+        bool snap = (SnapEnabled || BeatSnapEnabled) && x >= Gutter && x <= Gutter + Span;
         if (drag.Part == CueDragPart.Point)
         {
             double time = Seconds(x);

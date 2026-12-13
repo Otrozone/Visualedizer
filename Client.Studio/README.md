@@ -16,6 +16,22 @@ dotnet run --project Client.Studio/Visualedizer.WinForms.csproj -c Release --no-
 
 For Visual Studio, open [Visualedizer.Studio.slnx](Visualedizer.Studio.slnx) with the **.NET desktop development** workload, set **Visualedizer.WinForms** as the startup project, and press **F5**. To edit the form visually, open **StudioForm.cs → View Designer** (**Shift+F7**). The designer shows the workspace and a video placeholder. The library, preview, and embedded player are populated at runtime.
 
+## Windows x64 portable ZIP
+
+Run **Studio portable ZIP** from the repository’s **Actions** tab and download the **Visualedizer-Studio-win-x64** artifact. Extract `Visualedizer-Studio-win-x64.zip` and launch `Visualedizer.WinForms.exe`. The ZIP includes the .NET runtime, FFmpeg, and ffprobe. Video preview uses the installed Microsoft Edge WebView2 Runtime.
+
+To package locally, run the first command on Linux with MinGW-w64 and NASM installed. Then run the second command on Windows with the resulting FFmpeg build directory available.
+
+```sh
+bash Client.Studio/scripts/build-ffmpeg-win-x64.sh ffmpeg-win-x64
+```
+
+```powershell
+./Client.Studio/scripts/New-PortableZip.ps1 -FfmpegBuildDirectory ./ffmpeg-win-x64
+```
+
+The Windows packaging command tests audio track discovery and decoding before writing the ZIP to `Client.Studio/bin/portable`. The corresponding FFmpeg source, LGPL license text, and build script are in `ThirdParty/FFmpeg` inside the ZIP.
+
 ## Try the workspace
 
 Studio opens in **Live Input**. Select a scene to preview it immediately. On first launch, switch to **Player** and press **Play / Pause** to see the scene change at the cue markers in the 60-second demo. On later launches, Studio attempts to reopen the last project. Hardware output starts only when you choose **Start LEDs**.
@@ -55,12 +71,17 @@ Select a track to see its details in **Editor** and **Inspector**. Double-click 
 - Choose **+ Duration Cue** to place a five-second rectangle at the playhead, shortened if the media ends sooner. Drag the middle to move it or either edge to resize it. Select a marker or rectangle to see its timing and change its assigned Scene in **Editor**.
 - Drag a cue diamond to change its time. Select a diamond and use **Remove cue** to delete it.
 - Turn on **Snap** to align cue edits to the playhead or another cue’s start or end. Moving a duration cue snaps the nearer edge and keeps its length.
+- Turn on **Snap to beats** to align new cues, dragged cues, and resized cue edges to nearby detected or filled beats.
 - Middle-drag the timeline to pan. Scroll over the ruler or cue lane to zoom around the pointer. **Zoom in** and **Zoom out** use the center of the visible range, and **Fit** shows the full duration.
 - Turn on **Follow playhead** to keep the playhead visible during playback and after seeking. It starts off so you can inspect any part of the timeline while playback continues.
 - Studio uses the active cue with the latest start. Point cues stay active from their start, and duration cues stay active until their end. When a duration cue ends, an earlier cue can resume. The LEDs stay off when no cue is active. Effect time is measured from the cue's start.
 - A layer with **Use video row** enabled gets its colors from the middle row of the video. **Audio brightness** scales the layer by media Volume, Bass, Mid, or Treble.
 
-The player supports local files and manually placed cues. Automatic music analysis, generated cues, and look-ahead rules are outside the current workflow.
+Use **Analysis track** in Video Preview to choose an audio stream from the loaded file. **Analyze** runs a background scan and reports decoded duration, mono RMS, peak, and estimated tempo when available. **Cancel** stops the scan. Playback controls remain available during the scan, and loading another file cancels the previous job. The track selector applies to analysis. WebView2 handles audible playback.
+
+Timeline shows detected beats as small blue ticks. Short gaps that match the estimated tempo are filled with shorter, light-blue ticks in the same lane. Strong onsets appear as orange marks. The RMS lane shades quiet regions blue and loud regions orange. The band curves show bass in red, midrange in teal, and treble in purple. Section candidates and confident dominant pitch-class changes have separate lanes. These estimates are available for the current file and selected analysis track.
+
+The portable ZIP includes FFmpeg and ffprobe for multi-track selection and additional formats. For a development build, place [FFmpeg and ffprobe](https://ffmpeg.org/download.html) beside the Studio executable or on `PATH`. Without them, Studio uses the first audio track through the Windows decoder when available. Choose **Retry tracks** after fixing a track discovery error.
 
 ## Live audio and screen input
 
@@ -89,7 +110,9 @@ If the meters move but the LEDs do not react in preview, select the scene you wa
 
 Studio sends raw RGB over WebSocket in hardware strip order. Disabled strips keep their full byte length and send black. Each controller has an independent sender that replaces older unsent frames with the latest preview. If discovery succeeds and output fails, check that the WebSocket port is reachable and that the configured counts still match the controller.
 
-Project limits are **32 controllers**, **8 strips per controller**, **16,384 LEDs per strip**, and **65,536 LEDs per controller**. The project frame cap is **1–50 FPS**, with a default of **50 FPS**.
+Set the project render rate under **Configuration → Render rate…**. Studio targets **50 FPS** by default and supports **1–50 FPS**. Each scheduled render updates the LED preview and supplies a fresh frame to active controllers. Save the project to keep the selected rate.
+
+Project limits are **32 controllers**, **8 strips per controller**, **16,384 LEDs per strip**, and **65,536 LEDs per controller**.
 
 ## Projects and persistence
 
