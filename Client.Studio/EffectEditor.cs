@@ -46,7 +46,7 @@ internal sealed class EffectEditor : Panel
     };
     private readonly NumericUpDown speed = new() { Minimum = 0, Maximum = 20, DecimalPlaces = 3, Increment = 0.1m };
     private readonly NumericUpDown width = new() { Minimum = 1, Maximum = 100, DecimalPlaces = 2 };
-    private readonly ComboBox chaseMode = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly ComboBox chaseMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, FormattingEnabled = true };
     private readonly NumericUpDown chaseTrailFade = new() { Maximum = EffectDefinition.MaxChaseTrailFadeMilliseconds, Increment = 100 };
     private readonly NumericUpDown seed = new() { Minimum = int.MinValue, Maximum = int.MaxValue };
     private readonly CheckBox reverse = new() { Text = "Reverse", AutoSize = true };
@@ -115,7 +115,11 @@ internal sealed class EffectEditor : Panel
         audioSource.Items.AddRange(["RMS", "Bass", "Mid", "Treble"]);
         audioDirection.Items.AddRange(["Start to end", "End to start", "Mid to out"]);
         audioFillStyle.Items.AddRange(["Solid", "Gradient", "Rainbow"]);
-        chaseMode.Items.AddRange(["Wrap", "Bounce"]);
+        chaseMode.Items.AddRange(ChaseModeConverter.Modes.Cast<object>().ToArray());
+        chaseMode.Format += (_, e) =>
+        {
+            if (e.ListItem is ChaseMode mode) e.Value = ChaseModeConverter.Label(mode);
+        };
         kind.Click += (_, _) =>
         {
             if (current is { } effect && EffectPicker.Pick(this, effect.Kind) is { } selected)
@@ -140,7 +144,11 @@ internal sealed class EffectEditor : Panel
             (effect, color) => effect with { AudioBandsTrebleColor = color });
         WireNumber(speed, (effect, value) => effect with { Speed = (double)value });
         WireNumber(width, (effect, value) => effect with { Width = (double)(value / 100) });
-        chaseMode.SelectedIndexChanged += (_, _) => Change(effect => effect with { ChaseMode = (ChaseMode)chaseMode.SelectedIndex });
+        chaseMode.SelectionChangeCommitted += (_, _) =>
+        {
+            if (chaseMode.SelectedItem is ChaseMode mode)
+                Change(effect => effect with { ChaseMode = mode, Reverse = false });
+        };
         WireNumber(chaseTrailFade, (effect, value) => effect with { ChaseTrailFadeMilliseconds = (int)value });
         WireNumber(seed, (effect, value) => effect with { Seed = (int)value });
         reverse.CheckedChanged += (_, _) => Change(effect => effect with { Reverse = reverse.Checked });
@@ -179,7 +187,7 @@ internal sealed class EffectEditor : Panel
             kind.Text = $"{EffectPicker.Label(type)}…";
             speed.Value = (decimal)effect.Speed;
             width.Value = (decimal)effect.Width * 100;
-            chaseMode.SelectedIndex = (int)effect.ChaseMode;
+            chaseMode.SelectedItem = effect.EffectiveChaseMode;
             chaseTrailFade.Value = effect.ChaseTrailFadeMilliseconds;
             seed.Value = effect.Seed;
             reverse.Checked = effect.Reverse;
@@ -206,7 +214,7 @@ internal sealed class EffectEditor : Panel
             bool sparkle = type == EffectKind.Sparkle;
             bool sparkleAndFlash = type == EffectKind.SparkleAndFlash;
             bool chase = type == EffectKind.Chase;
-            bool spatial = chase || type is EffectKind.Gradient or EffectKind.Rainbow;
+            bool spatial = type is EffectKind.Gradient or EffectKind.Rainbow;
             ShowRow(previewLabel, preview, strobe ? "One cycle" : "LED preview", true);
             ShowRow(audioSourceLabel, audioSource, "Audio source", audioLevel);
             ShowRow(audioDirectionLabel, audioDirection, "Fill direction", audioLevel);

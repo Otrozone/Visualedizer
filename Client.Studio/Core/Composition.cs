@@ -12,7 +12,7 @@ public enum AudioResponse { None, Volume, Bass, Mid, Treble }
 public enum AudioSignal { Rms, Bass, Mid, Treble }
 public enum AudioLevelDirection { StartToEnd, EndToStart, MidToOut }
 public enum AudioLevelFillStyle { Solid, Gradient, Rainbow }
-public enum ChaseMode { Wrap, Bounce }
+public enum ChaseMode { StartToEnd = 0, Bounce = 1, EndToStart = 2 }
 
 public sealed record EffectDefinition
 {
@@ -33,6 +33,10 @@ public sealed record EffectDefinition
     public ChaseMode ChaseMode { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ChaseTrailFadeMilliseconds { get; init; }
+    // Older looping Chase effects stored their direction in the shared Reverse flag.
+    [JsonIgnore]
+    public ChaseMode EffectiveChaseMode => ChaseMode == ChaseMode.StartToEnd && Reverse
+        ? ChaseMode.EndToStart : ChaseMode;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public AudioSignal AudioLevelSource { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

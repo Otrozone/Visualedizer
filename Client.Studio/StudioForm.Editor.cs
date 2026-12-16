@@ -79,10 +79,15 @@ public sealed partial class StudioForm
                 break;
             case { Kind: "Effect" } when project.Effects.FirstOrDefault(e => e.Id == item.Id) is { } effect:
                 selectedEffect = effect;
-                if (editorProperties is EffectInspector effectProperties)
+                bool showReverse = effect.Kind != EffectKind.Chase;
+                if (editorProperties is EffectInspector effectProperties &&
+                    (effectProperties is DirectionalEffectInspector) == showReverse)
                     effectProperties.Update(effect);
                 else
-                    editorProperties = new EffectInspector(effect, edit => model.EditEffect(effect.Id, edit));
+                {
+                    Action<Func<EffectDefinition, EffectDefinition>> edit = change => model.EditEffect(effect.Id, change);
+                    editorProperties = showReverse ? new DirectionalEffectInspector(effect, edit) : new EffectInspector(effect, edit);
+                }
                 break;
             case { Kind: "Scene" } when project.Scenes.FirstOrDefault(s => s.Id == item.Id) is { } selectedScene:
                 editorProperties ??= new NameProperties(

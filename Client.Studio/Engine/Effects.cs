@@ -39,7 +39,7 @@ public sealed class BasicEffectRenderer : IEffectRenderer
             EffectKind.Solid => a,
             EffectKind.Gradient => Mix(a, b, x),
             EffectKind.Rainbow => Rainbow(Fraction((double)index / Math.Max(1, context.PixelCount) + phase)),
-            EffectKind.Chase => SampleChase(effect, a, b, t, phase, index, context.PixelCount),
+            EffectKind.Chase => SampleChase(effect, a, b, t, phase, context.PixelIndex, context.PixelCount),
             EffectKind.Pulse => Mix(b, a, (1 + Math.Cos(2 * Math.PI * phase)) / 2),
             EffectKind.Sparkle => Noise(effect.Seed, index, (ulong)Math.Floor(t)) < effect.Width ? a : b,
             EffectKind.LedStrobe => phase < effect.Width ? a : b,
@@ -50,9 +50,12 @@ public sealed class BasicEffectRenderer : IEffectRenderer
     private static LinearRgb SampleChase(EffectDefinition effect, LinearRgb foreground, LinearRgb background,
         double cycles, double phase, int index, int count)
     {
+        var mode = effect.EffectiveChaseMode;
+        if (mode == ChaseMode.EndToStart)
+            index = count - 1 - index;
         double fadeCycles = effect.Speed * effect.ChaseTrailFadeMilliseconds / 1000;
         double age;
-        if (effect.ChaseMode == ChaseMode.Bounce)
+        if (mode == ChaseMode.Bounce)
         {
             double width = Math.Max(effect.Width, 1d / count);
             if (width >= 1) return foreground;

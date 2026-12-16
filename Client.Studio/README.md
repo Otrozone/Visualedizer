@@ -51,7 +51,7 @@ Drag a Library effect onto a strip heading in **Scene** to add it at the top, or
 
 The project format and renderer also support ordered brightness, saturation, and hue filters. Editing those filter parameters currently requires editing the project JSON.
 
-For **Chase**, choose **Wrap** to loop around the strip or **Bounce** to reverse at each end. Set **Trail fade (ms)** to control how long a passed LED takes to fade from the chase color to the background color. A value of **0** turns the trail off.
+For **Chase**, choose **Start to End** or **End to Start** to loop in either direction. **Bounce** turns around at each end. Set **Trail fade (ms)** to control how long a passed LED takes to fade from the chase color to the background color. A value of **0** turns the trail off.
 
 ### Manage Library items
 

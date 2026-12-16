@@ -213,7 +213,35 @@ internal sealed class EffectChoiceConverter : TypeConverter
             : base.ConvertTo(context, culture, value, destinationType);
 }
 
-internal sealed class EffectInspector(EffectDefinition effect, Action<Func<EffectDefinition, EffectDefinition>> edit)
+internal sealed class ChaseModeConverter() : EnumConverter(typeof(ChaseMode))
+{
+    internal static readonly ChaseMode[] Modes = [ChaseMode.StartToEnd, ChaseMode.EndToStart, ChaseMode.Bounce];
+
+    internal static string Label(ChaseMode mode) => mode switch
+    {
+        ChaseMode.StartToEnd => "Start to End",
+        ChaseMode.EndToStart => "End to Start",
+        _ => mode.ToString()
+    };
+
+    public override StandardValuesCollection GetStandardValues(ITypeDescriptorContext? context) => new(Modes);
+
+    public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType) =>
+        destinationType == typeof(string) && value is ChaseMode mode
+            ? Label(mode)
+            : base.ConvertTo(context, culture, value, destinationType);
+
+    public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value)
+    {
+        if (value is string label)
+            foreach (var mode in Modes)
+                if (string.Equals(label.Trim(), Label(mode), StringComparison.OrdinalIgnoreCase))
+                    return mode;
+        return base.ConvertFrom(context, culture, value);
+    }
+}
+
+internal class EffectInspector(EffectDefinition effect, Action<Func<EffectDefinition, EffectDefinition>> edit)
 {
     private EffectDefinition current = effect;
     internal void Update(EffectDefinition value) => current = value;
@@ -224,10 +252,14 @@ internal sealed class EffectInspector(EffectDefinition effect, Action<Func<Effec
     [Category("Color")] public Color Secondary { get => ToColor(current.SecondaryColor); set => Change(e => e with { SecondaryColor = ToRgb(value) }); }
     [Category("Animation")] public double Speed { get => current.Speed; set => Change(e => e with { Speed = value }); }
     [Category("Animation")] public double Width { get => current.Width; set => Change(e => e with { Width = value }); }
-    [Category("Animation")] public bool Reverse { get => current.Reverse; set => Change(e => e with { Reverse = value }); }
+    protected bool ReverseDirection { get => current.Reverse; set => Change(e => e with { Reverse = value }); }
     [Category("Animation")] public int Seed { get => current.Seed; set => Change(e => e with { Seed = value }); }
-    [Category("Chase"), DisplayName("Chase mode")]
-    public ChaseMode ChaseMode { get => current.ChaseMode; set => Change(e => e with { ChaseMode = value }); }
+    [Category("Chase"), DisplayName("Chase mode"), TypeConverter(typeof(ChaseModeConverter))]
+    public ChaseMode ChaseMode
+    {
+        get => current.Kind == EffectKind.Chase ? current.EffectiveChaseMode : current.ChaseMode;
+        set => Change(e => e with { ChaseMode = value, Reverse = e.Kind != EffectKind.Chase && e.Reverse });
+    }
     [Category("Chase"), DisplayName("Trail fade (ms)"), Description("Time for a passed LED to fade to the background color. 0 turns the trail off.")]
     public int ChaseTrailFadeMilliseconds
     {
@@ -267,4 +299,10 @@ internal sealed class EffectInspector(EffectDefinition effect, Action<Func<Effec
         edit(update);
         current = update(current);
     }
+}
+
+internal sealed class DirectionalEffectInspector(EffectDefinition effect, Action<Func<EffectDefinition, EffectDefinition>> edit)
+    : EffectInspector(effect, edit)
+{
+    [Category("Animation")] public bool Reverse { get => ReverseDirection; set => ReverseDirection = value; }
 }
