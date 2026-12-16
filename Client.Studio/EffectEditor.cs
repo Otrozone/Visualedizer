@@ -28,6 +28,21 @@ internal sealed class EffectEditor : Panel
     private readonly ComboBox audioSource = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox audioDirection = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox audioFillStyle = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly CheckBox audioDash = new() { AutoSize = true };
+    private readonly DashTrackBar audioDashLength = new()
+    {
+        Maximum = 100, SmallChange = 1, LargeChange = 10, TickStyle = TickStyle.None,
+        AutoSize = false, Height = 28, Dock = DockStyle.Fill, AccessibleName = "Dash length (%)"
+    };
+    private readonly Label audioDashValue = new() { AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly TableLayoutPanel audioDashControl = new()
+    {
+        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2
+    };
+    private readonly NumericUpDown audioPeakHold = new()
+    {
+        Maximum = EffectDefinition.MaxAudioLevelPeakHoldMilliseconds, Increment = 100
+    };
     private readonly NumericUpDown speed = new() { Minimum = 0, Maximum = 20, DecimalPlaces = 3, Increment = 0.1m };
     private readonly NumericUpDown width = new() { Minimum = 1, Maximum = 100, DecimalPlaces = 2 };
     private readonly NumericUpDown seed = new() { Minimum = int.MinValue, Maximum = int.MaxValue };
@@ -35,11 +50,16 @@ internal sealed class EffectEditor : Panel
     private readonly PreviewStrip preview = new() { Height = 22, Dock = DockStyle.Fill, Margin = new Padding(3, 5, 3, 8) };
     private readonly System.Windows.Forms.Timer previewTimer = new() { Interval = 33 };
     private readonly Stopwatch previewClock = new();
+    private readonly Stopwatch audioClock = Stopwatch.StartNew();
     private readonly BasicEffectRenderer renderer = new();
     private readonly Label previewLabel;
     private readonly Label primaryLabel, secondaryLabel, speedLabel, widthLabel, seedLabel, reverseLabel;
     private readonly Label audioSourceLabel, audioDirectionLabel, audioFillStyleLabel, backgroundLabel;
+    private readonly Label audioDashLabel, audioDashLengthLabel, audioPeakHoldLabel;
     private AudioLevels audioLevels;
+    private AudioPeakHold audioPeakHoldState;
+    private double audioPeak;
+    private Guid? dashDragEffect;
     private EffectDefinition? current;
     private EffectDefinition? previewEffect;
     private double previewCycles;
@@ -47,7 +67,7 @@ internal sealed class EffectEditor : Panel
 
     public event Action<Guid, Func<EffectDefinition, EffectDefinition>>? EffectChanged;
 
-    public (EffectDefinition Original, EffectDefinition Preview)? ColorDraft { get; private set; }
+    public (EffectDefinition Original, EffectDefinition Preview)? Draft { get; private set; }
 
     public EffectEditor()
     {
@@ -62,6 +82,13 @@ internal sealed class EffectEditor : Panel
         audioSourceLabel = AddRow("Audio source", audioSource);
         audioDirectionLabel = AddRow("Fill direction", audioDirection);
         audioFillStyleLabel = AddRow("Fill style", audioFillStyle);
+        audioDashLabel = AddRow("Dash", audioDash);
+        audioDashControl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        audioDashControl.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        audioDashControl.Controls.Add(audioDashLength, 0, 0);
+        audioDashControl.Controls.Add(audioDashValue, 1, 0);
+        audioDashLengthLabel = AddRow("Dash length (%)", audioDashControl);
+        audioPeakHoldLabel = AddRow("Peak hold (ms)", audioPeakHold);
         primaryLabel = AddRow("Color", primary);
         secondaryLabel = AddRow("Background", secondary);
         backgroundLabel = AddRow("Background", background);
@@ -87,6 +114,11 @@ internal sealed class EffectEditor : Panel
             Change(effect => effect with { AudioLevelDirection = (AudioLevelDirection)audioDirection.SelectedIndex });
         audioFillStyle.SelectedIndexChanged += (_, _) =>
             Change(effect => effect with { AudioLevelFillStyle = (AudioLevelFillStyle)audioFillStyle.SelectedIndex });
+        audioDash.CheckedChanged += (_, _) => Change(effect => effect with { AudioLevelDash = audioDash.Checked });
+        audioDashLength.DragStarted += () => dashDragEffect = current?.Id;
+        audioDashLength.DragEnded += CommitDashLength;
+        audioDashLength.ValueChanged += (_, _) => ChangeDashLength();
+        WireNumber(audioPeakHold, (effect, value) => effect with { AudioLevelPeakHoldMilliseconds = (int)value });
         WireColor(primary, effect => effect.Color, (effect, color) => effect with { Color = color });
         WireColor(secondary, effect => effect.SecondaryColor, (effect, color) => effect with { SecondaryColor = color });
         WireColor(background, effect => effect.AudioLevelBackground,
@@ -118,6 +150,8 @@ internal sealed class EffectEditor : Panel
         primary.CancelDrag();
         secondary.CancelDrag();
         background.CancelDrag();
+        dashDragEffect = null;
+        Draft = null;
         if (!sameEffect) AutoScrollPosition = Point.Empty;
         current = effect;
         syncing = true;
@@ -141,6 +175,11 @@ internal sealed class EffectEditor : Panel
             audioSource.SelectedIndex = (int)effect.AudioLevelSource;
             audioDirection.SelectedIndex = (int)effect.AudioLevelDirection;
             audioFillStyle.SelectedIndex = (int)effect.AudioLevelFillStyle;
+            audioDash.Checked = effect.AudioLevelDash;
+            audioDashLength.Value = effect.AudioLevelDashPercent;
+            UpdateDashValue();
+            audioDashControl.Enabled = effect.AudioLevelDash;
+            audioPeakHold.Value = effect.AudioLevelPeakHoldMilliseconds;
 
             bool audioLevel = type == EffectKind.AudioLevel;
             bool audioGradient = audioLevel && effect.AudioLevelFillStyle == AudioLevelFillStyle.Gradient;
@@ -152,6 +191,9 @@ internal sealed class EffectEditor : Panel
             ShowRow(audioSourceLabel, audioSource, "Audio source", audioLevel);
             ShowRow(audioDirectionLabel, audioDirection, "Fill direction", audioLevel);
             ShowRow(audioFillStyleLabel, audioFillStyle, "Fill style", audioLevel);
+            ShowRow(audioDashLabel, audioDash, "Dash", audioLevel);
+            ShowRow(audioDashLengthLabel, audioDashControl, "Dash length (%)", audioLevel);
+            ShowRow(audioPeakHoldLabel, audioPeakHold, "Peak hold (ms)", audioLevel);
             ShowRow(backgroundLabel, background, "Background", audioLevel);
             ShowRow(primaryLabel, primary, gradient ? "Start color" : type switch
             {
@@ -204,10 +246,23 @@ internal sealed class EffectEditor : Panel
 
     public void SetAudioLevels(AudioLevels levels)
     {
-        if (previewEffect is { Kind: EffectKind.AudioLevel } effect &&
-            audioLevels.Get(effect.AudioLevelSource) != levels.Get(effect.AudioLevelSource))
-            preview.Invalidate();
+        if (previewEffect is { Kind: EffectKind.AudioLevel } effect)
+        {
+            double level = levels.Get(effect.AudioLevelSource);
+            double peak = effect.AudioLevelPeakHoldMilliseconds > 0
+                ? audioPeakHoldState.Update(level, effect.AudioLevelPeakHoldMilliseconds, audioClock.Elapsed)
+                : 0;
+            if (audioLevels.Get(effect.AudioLevelSource) != level || audioPeak != peak) preview.Invalidate();
+            audioPeak = peak;
+        }
         audioLevels = levels;
+    }
+
+    public void ResetAudioPeak()
+    {
+        audioPeakHoldState = default;
+        audioPeak = 0;
+        preview.Invalidate();
     }
 
     protected override void Dispose(bool disposing)
@@ -240,6 +295,43 @@ internal sealed class EffectEditor : Panel
             EffectChanged?.Invoke(effect.Id, edit);
     }
 
+    private void UpdateDashValue()
+    {
+        audioDashValue.Text = audioDashLength.Value == 0 ? "0% (1 LED)" : $"{audioDashLength.Value}%";
+        audioDashLength.AccessibleDescription = audioDashValue.Text;
+    }
+
+    private void ChangeDashLength()
+    {
+        UpdateDashValue();
+        if (syncing || current is not { Kind: EffectKind.AudioLevel } effect) return;
+
+        int value = audioDashLength.Value;
+        if (dashDragEffect == effect.Id)
+        {
+            var draft = effect with { AudioLevelDashPercent = value };
+            Draft = draft == effect ? null : (effect, draft);
+            SetPreviewEffect(draft);
+        }
+        else
+        {
+            Change(e => e with { AudioLevelDashPercent = value });
+        }
+    }
+
+    private void CommitDashLength()
+    {
+        if (dashDragEffect is not Guid id) return;
+        dashDragEffect = null;
+        Draft = null;
+        if (current?.Id == id)
+        {
+            int value = audioDashLength.Value;
+            Change(effect => effect with { AudioLevelDashPercent = value });
+        }
+        SetPreviewEffect(current);
+    }
+
     private void WireNumber(NumericUpDown input, Func<EffectDefinition, decimal, EffectDefinition> edit)
     {
         input.ValueChanged += (_, _) => Change(effect => edit(effect, input.Value));
@@ -261,9 +353,9 @@ internal sealed class EffectEditor : Panel
         picker.HexButton.Click += (_, _) => ChooseColor(getColor, setColor);
         picker.DraftChanged += () =>
         {
-            ColorDraft = current is { } effect && picker.DraftColor is { } color && color != getColor(effect)
+            Draft = current is { } effect && picker.DraftColor is { } color && color != getColor(effect)
                 ? (effect, setColor(effect, color)) : null;
-            SetPreviewEffect(ColorDraft?.Preview ?? current);
+            SetPreviewEffect(Draft?.Preview ?? current);
         };
         picker.ColorCommitted += color =>
         {
@@ -287,6 +379,9 @@ internal sealed class EffectEditor : Panel
     {
         if (effect == previewEffect) return;
         bool newEffect = effect?.Id != previewEffect?.Id || effect?.Kind != previewEffect?.Kind;
+        if (newEffect || effect?.AudioLevelSource != previewEffect?.AudioLevelSource ||
+            effect?.AudioLevelPeakHoldMilliseconds != previewEffect?.AudioLevelPeakHoldMilliseconds)
+            ResetAudioPeak();
         if (newEffect || effect?.Speed != previewEffect?.Speed) PausePreview();
         if (newEffect) previewCycles = 0;
         previewEffect = effect;
@@ -332,7 +427,7 @@ internal sealed class EffectEditor : Panel
         {
             var sample = renderer.Sample(effect, effect.Color, showCycle
                 ? new((double)i / count, 0, 1)
-                : new(cycles, i, count) { AudioLevel = audioLevel });
+                : new(cycles, i, count) { AudioLevel = audioLevel, AudioPeak = audioPeak });
             brush.Color = Color.FromArgb((int)Math.Round(sample.R * 255), (int)Math.Round(sample.G * 255),
                 (int)Math.Round(sample.B * 255));
             int left = i * preview.Width / count;
@@ -340,6 +435,26 @@ internal sealed class EffectEditor : Panel
             e.Graphics.FillRectangle(brush, left, 0, right - left, preview.Height);
         }
         e.Graphics.DrawRectangle(SystemPens.ControlDark, 0, 0, preview.Width - 1, preview.Height - 1);
+    }
+
+    private sealed class DashTrackBar : TrackBar
+    {
+        private const int LeftButtonDown = 0x0201;
+        private const int LeftButtonUp = 0x0202;
+        private const int LeftButtonDoubleClick = 0x0203;
+        private const int CaptureChanged = 0x0215;
+
+        public event Action? DragStarted;
+        public event Action? DragEnded;
+
+        protected override void WndProc(ref Message message)
+        {
+            int type = message.Msg;
+            // The native control can change its value while it processes the initial click.
+            if (type is LeftButtonDown or LeftButtonDoubleClick) DragStarted?.Invoke();
+            base.WndProc(ref message);
+            if (type is LeftButtonUp or CaptureChanged) DragEnded?.Invoke();
+        }
     }
 
     private sealed class PreviewStrip : Panel

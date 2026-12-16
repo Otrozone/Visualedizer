@@ -6,6 +6,8 @@ public readonly record struct LinearRgb(double R, double G, double B);
 public readonly record struct EffectSampleContext(double Cycles, int PixelIndex, int PixelCount)
 {
     public double AudioLevel { get; init; }
+    public double AudioPeak { get; init; }
+    public int? StripPixelCount { get; init; }
 }
 
 public interface IEffectRenderer
@@ -55,8 +57,21 @@ public sealed class BasicEffectRenderer : IEffectRenderer
                 break;
         }
 
-        double litSteps = Math.Round(Math.Clamp(context.AudioLevel, 0, 1) * stepCount, MidpointRounding.AwayFromZero);
-        if (!(step < litSteps)) return ToLinear(effect.AudioLevelBackground);
+        int litSteps = LevelSteps(context.AudioLevel, stepCount);
+        if (effect.AudioLevelPeakHoldMilliseconds > 0)
+        {
+            int peakSteps = LevelSteps(context.AudioPeak, stepCount);
+            if (peakSteps > litSteps && step == peakSteps - 1) return new(1, 1, 1);
+        }
+
+        int firstLitStep = 0;
+        if (effect.AudioLevelDash)
+        {
+            int stripCount = context.StripPixelCount ?? count;
+            int dashLength = Math.Max(1, (int)(((long)stripCount * effect.AudioLevelDashPercent + 50) / 100));
+            firstLitStep = Math.Max(0, litSteps - dashLength);
+        }
+        if (step < firstLitStep || step >= litSteps) return ToLinear(effect.AudioLevelBackground);
 
         return effect.AudioLevelFillStyle switch
         {
@@ -65,6 +80,10 @@ public sealed class BasicEffectRenderer : IEffectRenderer
             _ => primary
         };
     }
+
+    private static int LevelSteps(double level, int stepCount) => double.IsNaN(level)
+        ? 0
+        : (int)Math.Round(Math.Clamp(level, 0, 1) * stepCount, MidpointRounding.AwayFromZero);
 
     private static LinearRgb ToLinear(RgbColor color) => new(color.R / 255d, color.G / 255d, color.B / 255d);
     private static double Fraction(double value) => value - Math.Floor(value);

@@ -11,6 +11,8 @@ public enum AudioLevelFillStyle { Solid, Gradient, Rainbow }
 
 public sealed record EffectDefinition
 {
+    public const int MaxAudioLevelPeakHoldMilliseconds = 10_000;
+
     public required Guid Id { get; init; }
     public required string Name { get; init; }
     public RgbColor Color { get; init; } = new(255, 96, 32);
@@ -28,6 +30,12 @@ public sealed record EffectDefinition
     public AudioLevelFillStyle AudioLevelFillStyle { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public RgbColor AudioLevelBackground { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AudioLevelDash { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int AudioLevelDashPercent { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int AudioLevelPeakHoldMilliseconds { get; init; }
 }
 
 // Filters transform incoming pixels in list order; neutral values are defaults.
@@ -103,6 +111,9 @@ internal static class CompositionValidator
             Require(Enum.IsDefined(effect.Kind), "Effect type is invalid.");
             Require(Enum.IsDefined(effect.AudioLevelSource) && Enum.IsDefined(effect.AudioLevelDirection) &&
                 Enum.IsDefined(effect.AudioLevelFillStyle), "Audio Level settings are invalid.");
+            Require(effect.AudioLevelDashPercent is >= 0 and <= 100, "Audio Level dash length must be 0–100%.");
+            Require(effect.AudioLevelPeakHoldMilliseconds is >= 0 and <= EffectDefinition.MaxAudioLevelPeakHoldMilliseconds,
+                "Audio Level peak hold must be 0–10,000 ms.");
             Require(double.IsFinite(effect.Speed) && effect.Speed is >= 0 and <= 20, "Effect speed must be 0–20 cycles per second.");
             Require(double.IsFinite(effect.Width) && effect.Width is >= 0.01 and <= 1, "Effect width/duty must be 0.01–1.");
         }

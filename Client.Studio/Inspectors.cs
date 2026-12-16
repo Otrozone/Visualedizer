@@ -230,6 +230,12 @@ internal sealed class EffectInspector(EffectDefinition effect, Action<Func<Effec
     public AudioLevelDirection AudioLevelDirection { get => current.AudioLevelDirection; set => Change(e => e with { AudioLevelDirection = value }); }
     [Category("Audio Level"), DisplayName("Fill style")]
     public AudioLevelFillStyle AudioLevelFillStyle { get => current.AudioLevelFillStyle; set => Change(e => e with { AudioLevelFillStyle = value }); }
+    [Category("Audio Level"), DisplayName("Dash")]
+    public bool AudioLevelDash { get => current.AudioLevelDash; set => Change(e => e with { AudioLevelDash = value }); }
+    [Category("Audio Level"), DisplayName("Dash length (%)"), Description("Percentage of the full LED strip. 0% draws one LED.")]
+    public int AudioLevelDashPercent { get => current.AudioLevelDashPercent; set => Change(e => e with { AudioLevelDashPercent = value }); }
+    [Category("Audio Level"), DisplayName("Peak hold (ms)"), Description("Time to hold the peak marker. 0 turns it off.")]
+    public int AudioLevelPeakHoldMilliseconds { get => current.AudioLevelPeakHoldMilliseconds; set => Change(e => e with { AudioLevelPeakHoldMilliseconds = value }); }
     [Category("Audio Level"), DisplayName("Background")]
     public Color AudioLevelBackground { get => ToColor(current.AudioLevelBackground); set => Change(e => e with { AudioLevelBackground = ToRgb(value) }); }
     private static Color ToColor(RgbColor c) => Color.FromArgb(c.R, c.G, c.B);

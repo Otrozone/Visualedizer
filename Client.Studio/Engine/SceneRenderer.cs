@@ -9,28 +9,47 @@ public static class SceneRenderer
     public static IReadOnlyList<DeviceFrame> RenderTimeline(StudioProject project, double position, ReactiveInput input = default) =>
         RenderTimeline(project, project.DemoCues, position, input);
 
-    public static IReadOnlyList<DeviceFrame> RenderTimeline(StudioProject project, IReadOnlyList<Cue> cues, double position, ReactiveInput input)
+    public static IReadOnlyList<DeviceFrame> RenderTimeline(StudioProject project, IReadOnlyList<Cue> cues, double position,
+        ReactiveInput input) => RenderTimeline(project, cues, position, input, null);
+
+    public static IReadOnlyList<DeviceFrame> RenderTimeline(StudioProject project, IReadOnlyList<Cue> cues, double position,
+        ReactiveInput input, AudioLevelPeakHistory? audioPeaks)
     {
         var cue = CueScheduler.Evaluate(cues, position);
-        return cue is null
-            ? SolidColorRenderer.RenderBlack(project)
-            : Render(project with { ActiveSceneId = cue.SceneId }, TimeSpan.FromSeconds(position - cue.Time), input);
+        if (cue is null)
+        {
+            audioPeaks?.Reset();
+            return SolidColorRenderer.RenderBlack(project);
+        }
+
+        return RenderScene(project with { ActiveSceneId = cue.SceneId }, TimeSpan.FromSeconds(position - cue.Time),
+            input, audioPeaks, cue.Id);
     }
 
-    // Pure deterministic rendering for tests and future media state reconstruction.
-    public static IReadOnlyList<DeviceFrame> Render(StudioProject project, TimeSpan position, ReactiveInput input = default)
+    public static IReadOnlyList<DeviceFrame> Render(StudioProject project, TimeSpan position, ReactiveInput input = default) =>
+        RenderScene(project, position, input, null, null);
+
+    public static IReadOnlyList<DeviceFrame> Render(StudioProject project, TimeSpan position, ReactiveInput input,
+        AudioLevelPeakHistory audioPeaks) => RenderScene(project, position, input, audioPeaks, null);
+
+    private static IReadOnlyList<DeviceFrame> RenderScene(StudioProject project, TimeSpan position, ReactiveInput input,
+        AudioLevelPeakHistory? audioPeaks, Guid? cueId)
     {
         ProjectValidator.Validate(project);
         if (position < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(position));
         var speeds = project.Effects.ToDictionary(e => e.Id, e => e.Speed);
         var cycles = ActiveScene(project)?.Layers.Where(l => l.EffectId is not null)
             .ToDictionary(l => l.Id, l => position.TotalSeconds * speeds[l.EffectId!.Value]);
-        return RenderWithCycles(project, id => cycles?.GetValueOrDefault(id) ?? 0, input);
+        audioPeaks?.BeginFrame(project.ActiveSceneId, cueId);
+        var frames = RenderWithCycles(project, id => cycles?.GetValueOrDefault(id) ?? 0, input, audioPeaks);
+        audioPeaks?.EndFrame();
+        return frames;
     }
 
     internal static Scene? ActiveScene(StudioProject project) => project.Scenes.FirstOrDefault(scene => scene.Id == project.ActiveSceneId);
 
-    internal static IReadOnlyList<DeviceFrame> RenderWithCycles(StudioProject project, Func<Guid, double> cycles, ReactiveInput input = default)
+    internal static IReadOnlyList<DeviceFrame> RenderWithCycles(StudioProject project, Func<Guid, double> cycles,
+        ReactiveInput input = default, AudioLevelPeakHistory? audioPeaks = null)
     {
         if (ActiveScene(project) is not { } scene) return SolidColorRenderer.Render(project);
         var effects = project.Effects.ToDictionary(e => e.Id);
@@ -57,12 +76,21 @@ public static class SceneRenderer
                         var audioLevel = effect is { Kind: EffectKind.AudioLevel }
                             ? input.Audio.Get(effect.AudioLevelSource)
                             : 0;
+                        var audioPeak = length > 0 && !layer.UseVideoRow &&
+                            effect is { Kind: EffectKind.AudioLevel, AudioLevelPeakHoldMilliseconds: > 0 }
+                            ? audioPeaks?.Sample(layer.Id, effect, audioLevel) ?? 0
+                            : 0;
                         var row = input.VideoRow.Span;
                         for (var i = layer.StartLed; i < end; i++)
                         {
                             var lower = pixels[i];
                             var sample = effect is null ? default : effectRenderer.Sample(effect, color,
-                                new(phase, i - layer.StartLed, length) { AudioLevel = audioLevel });
+                                new(phase, i - layer.StartLed, length)
+                                {
+                                    AudioLevel = audioLevel,
+                                    AudioPeak = audioPeak,
+                                    StripPixelCount = strip.LedCount
+                                });
                             var source = effect is null ? lower : (sample.R, sample.G, sample.B);
                             if (layer.UseVideoRow)
                             {

@@ -261,6 +261,7 @@ public sealed partial class StudioForm
     private void SetLiveMode(bool live)
     {
         if (live == liveMode.Checked) return;
+        ResetAudioPeaks();
         liveMode.Checked = live;
         playerMode.Checked = !live;
         if (live)
@@ -386,7 +387,10 @@ public sealed partial class StudioForm
     private void RestartLiveAudio()
     {
         DisposeAudio();
-        if (!liveMode.Checked || !audioEnabled.Checked) return;
+        if (!liveMode.Checked) return;
+        liveInput = liveInput with { Audio = default };
+        ResetAudioPeaks();
+        if (!audioEnabled.Checked) return;
         bool useVolume = useSystemVolume.Checked;
         if (useVolume && audioDevice.SelectedIndex < 0) return;
         try { audioCapture = new LiveAudioCapture((audioDevice.SelectedItem as LiveAudioCapture.Endpoint)?.Id, ignoreSystemVolume: !useVolume); }

@@ -13,12 +13,13 @@ public sealed partial class StudioForm : Form
     private EditorView editor = null!;
     private EffectEditor effectEditor = null!;
     private readonly Stopwatch demoClock = new();
+    private readonly AudioLevelPeakHistory audioPeaks = new();
     private PeriodicTimer? frameTimer;
     private Guid? sceneId, stripId, layerId, liveSceneId;
     private double position, demoStart, duration = 60;
     private double playerPosition, playerPlaybackRate;
     private long playerPositionStamp;
-    private bool mediaLoaded, updating, busy;
+    private bool mediaLoaded, playerSeeking, updating, busy;
     private string? playerMediaPath;
     private bool closing, closePending;
     private IReadOnlyList<DeviceFrame> frames = [];
@@ -707,24 +708,25 @@ public sealed partial class StudioForm : Form
     private void RenderPreview()
     {
         var project = model.Project;
-        if (!busy && effectEditor.ColorDraft is { } draft)
+        if (!busy && effectEditor.Draft is { } draft)
             project = project with
             {
                 Effects = project.Effects.Select(effect => effect == draft.Original ? draft.Preview : effect).ToList()
             };
         var input = liveMode.Checked ? liveInput : GetPlayerRenderInput();
+        if (!liveMode.Checked && playerSeeking) input = input with { Audio = default };
         effectEditor.SetAudioLevels(input.Audio);
         if (liveMode.Checked)
         {
             var liveScene = project.Scenes.Any(scene => scene.Id == liveSceneId)
                 ? liveSceneId : project.DefaultLiveSceneId ?? project.ActiveSceneId;
-            frames = SceneRenderer.Render(project with { ActiveSceneId = liveScene }, liveClock.Elapsed, input);
+            frames = SceneRenderer.Render(project with { ActiveSceneId = liveScene }, liveClock.Elapsed, input, audioPeaks);
             time.Text = $"LIVE  {Timeline.FormatTime(liveClock.Elapsed.TotalSeconds)}";
             output.Invalidate();
             return;
         }
         IReadOnlyList<Cue> cues = loadedTrackId is not null && !mediaLoaded ? [] : TimelineCues;
-        frames = SceneRenderer.RenderTimeline(project, cues, position, input);
+        frames = SceneRenderer.RenderTimeline(project, cues, position, input, audioPeaks);
         timeline.Duration = duration;
         timeline.Position = position;
         timeline.Invalidate();
@@ -734,9 +736,11 @@ public sealed partial class StudioForm : Form
     private void Seek(double seconds)
     {
         if (loadedTrackId is not null && !mediaLoaded) return;
+        if (!liveMode.Checked) ResetAudioPeaks();
         position = Math.Clamp(seconds, 0, duration);
         if (mediaLoaded)
         {
+            playerSeeking = true;
             playerPlaybackRate = 0;
             video.Send("seek", position);
         }
@@ -758,7 +762,11 @@ public sealed partial class StudioForm : Form
         if (demoClock.IsRunning) demoClock.Stop();
         else
         {
-            if (position >= duration) position = 0;
+            if (position >= duration)
+            {
+                position = 0;
+                ResetAudioPeaks();
+            }
             demoStart = position;
             demoClock.Restart();
         }
@@ -767,8 +775,10 @@ public sealed partial class StudioForm : Form
 
     private void ResetPlayerTransport()
     {
+        if (!liveMode.Checked) ResetAudioPeaks();
         rawPlayerInput = default;
         demoClock.Reset();
+        playerSeeking = false;
         playerPlaybackRate = 0;
         mediaLoaded = false;
         position = 0;
@@ -787,6 +797,11 @@ public sealed partial class StudioForm : Form
     private void MediaChanged(string kind, double at, double length, double playbackRate, string? error)
     {
         if (loadedTrackId is null) return;
+        if (kind is "seeking" or "seeked")
+        {
+            playerSeeking = kind == "seeking";
+            if (!liveMode.Checked) ResetAudioPeaks();
+        }
         if (kind == "error")
         {
             ResetPlayerTransport();
@@ -826,6 +841,13 @@ public sealed partial class StudioForm : Form
         if (kind == "ended" && mediaLoaded) AdvancePlaylist();
         if (!liveMode.Checked && kind != "position") RenderPreview();
     }
+
+    private void ResetAudioPeaks()
+    {
+        audioPeaks.Reset();
+        effectEditor.ResetAudioPeak();
+    }
+
     private void PaintOutput(object? sender, PaintEventArgs e)
     {
         int y = 12;
@@ -883,6 +905,7 @@ public sealed partial class StudioForm : Form
         RunStudioAction(async () =>
         {
             await model.OpenAsync(path, defaultLiveInput);
+            ResetAudioPeaks();
             editorTrackId = selectedTrackId = null;
             mediaDurations.Clear();
             LoadTrack(model.Project.Playlist.FirstOrDefault()?.Id);
