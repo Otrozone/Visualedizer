@@ -94,7 +94,7 @@ public sealed partial class StudioForm
             if (kind is null && !manage && !mediaGroup && !media) return false;
 
             add.Available = kind is not null;
-            add.Text = $"Add {kind}";
+            add.Text = kind == "Effect" ? "Add Effect…" : $"Add {kind}";
             rename.Available = duplicate.Available = delete.Available = manage;
             import.Available = mediaGroup;
             append.Available = relink.Available = removeMedia.Available = media;
@@ -108,17 +108,24 @@ public sealed partial class StudioForm
     private static string? GetAddableKind(TreeNode? node) =>
         node is { Parent: null, Tag: string kind } && kind is "Scene" or "Effect" ? kind : null;
 
-    private void AddLibraryItem(string kind) => Edit(() =>
+    private void AddLibraryItem(string kind)
     {
-        var id = kind switch
+        if (busy) return;
+        var effect = kind == "Effect" ? EffectPicker.Pick(this) : null;
+        if (kind == "Effect" && effect is null) return;
+
+        Edit(() =>
         {
-            "Scene" => model.AddScene(),
-            "Effect" => model.AddEffect(),
-            _ => throw new ArgumentOutOfRangeException(nameof(kind))
-        };
-        RefreshTree(new(kind, id));
-        SelectLibrary();
-    });
+            var id = kind switch
+            {
+                "Scene" => model.AddScene(),
+                "Effect" when effect is EffectKind type => model.AddEffect(type, EffectPicker.Label(type)),
+                _ => throw new ArgumentOutOfRangeException(nameof(kind))
+            };
+            RefreshTree(new(kind, id));
+            SelectLibrary();
+        });
+    }
 
     private static bool IsManageable(TreeNode? node) => node?.Tag is Item { Kind: "Scene" or "Effect" };
 

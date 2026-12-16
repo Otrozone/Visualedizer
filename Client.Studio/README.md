@@ -43,7 +43,7 @@ Drag the dividers to resize panes. Drag a pane header to stack, split, or float 
 A **scene** contains layers that can cover several strips. Each layer targets one strip and can reference a shared **effect**. Editing a shared effect updates every layer that uses it.
 
 1. Choose **+ Scene** and name it in **Editor**.
-2. Choose **+ Effect**, then set its name and type in **Editor**. Open the **Effect** tab for its live preview and controls. If the tab is hidden, restore it with **View → Effect**. Right-click a layer and choose **Edit Effect** to select its shared effect in the Library and open the Effect view.
+2. Choose **+ Effect** and pick a type from **Color & Pattern**, **Motion**, **Audio Response**, or **Image & Video**. Set its name in **Editor**. Open the **Effect** tab for its live preview and controls. If the tab is hidden, restore it with **View → Effect**. Right-click a layer and choose **Edit Effect** to select its shared effect in the Library and open the Effect view.
 3. With the scene selected for editing, select a strip heading or one of its layers. Select an effect in the Library and use **+ Layer** to add it at the top of that strip's group. To move a layer to another group, select its row and change **LED strip** in **Editor**.
 4. Use the layer arrows to change the order within a strip. Studio draws the top layer over the layers below it. Each layer has an enabled state, a zero-based **StartLed**, a **LedCount** of zero to extend to the end of the strip, opacity from 0 to 1, and Normal, Add, Multiply, or Screen blending.
 
@@ -98,7 +98,9 @@ Switch to **Live Input** and select a scene. The demo's **Audio + video input** 
 
 The **Audio Level** effect fills the layer's LED range using the selected RMS, Bass, Mid, or Treble **Output %**. Choose a fill direction, a solid, gradient, or rainbow foreground, and a background color. The same **Low % / Max %** settings also control this effect when it uses media audio in Player.
 
-If the meters move but the LEDs do not react in preview, select the scene you want to run and check that its layer uses **Audio Level** or has **Audio brightness** configured. A row-based layer needs video in Player or an enabled screen capture in Live Input to receive colors.
+**Audio Bands** gives bass, mid, and treble their own sections and colors, each driven by its **Output %**. **Screen & Video Colors** maps the configured capture row in Live Input or the middle row in Player. **Sparkle & Flash** fades seeded clusters over time and can add a full-range flash every twelfth cycle.
+
+If the meters move but the LEDs do not react in preview, select the scene you want to run and check that its layer uses **Audio Level**, **Audio Bands**, or **Audio brightness**. A row-based layer needs video in Player or an enabled screen capture in Live Input to receive colors.
 
 ## Connect LED controllers
 

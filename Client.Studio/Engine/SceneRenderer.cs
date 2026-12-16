@@ -68,8 +68,8 @@ public static class SceneRenderer
                     foreach (var layer in layers[strip.Id])
                     {
                         var end = Math.Min(strip.LedCount, layer.StartLed + (layer.LedCount ?? strip.LedCount));
-                        var color = layer.ColorOverride ?? (layer.EffectId is Guid id ? effects[id].Color : default);
                         var effect = layer.EffectId is Guid sourceId ? effects[sourceId] : null;
+                        var color = layer.ColorOverride ?? effect?.Color ?? default;
                         var length = Math.Max(0, end - layer.StartLed);
                         var phase = cycles(layer.Id);
                         var brightness = (input.LayerBrightnessAudio ?? input.Audio).Get(layer.AudioResponse);
@@ -80,29 +80,27 @@ public static class SceneRenderer
                             effect is { Kind: EffectKind.AudioLevel, AudioLevelPeakHoldMilliseconds: > 0 }
                             ? audioPeaks?.Sample(layer.Id, effect, audioLevel) ?? 0
                             : 0;
-                        var row = input.VideoRow.Span;
+                        bool filterOnly = effect is null && !layer.UseVideoRow;
+                        var mode = filterOnly ? BlendMode.Normal : layer.Blend;
                         for (var i = layer.StartLed; i < end; i++)
                         {
                             var lower = pixels[i];
-                            var sample = effect is null ? default : effectRenderer.Sample(effect, color,
-                                new(phase, i - layer.StartLed, length)
-                                {
-                                    AudioLevel = audioLevel,
-                                    AudioPeak = audioPeak,
-                                    StripPixelCount = strip.LedCount
-                                });
-                            var source = effect is null ? lower : (sample.R, sample.G, sample.B);
-                            if (layer.UseVideoRow)
-                            {
-                                int column = length == 1 ? row.Length / 2 : (int)((long)(i - layer.StartLed) * (row.Length - 1) / (length - 1));
-                                var pixel = row.IsEmpty ? default : row[column];
-                                source = (pixel.R / 255d, pixel.G / 255d, pixel.B / 255d);
-                            }
+                            var sample = layer.UseVideoRow
+                                ? BasicEffectRenderer.SampleVideoRow(input.VideoRow.Span, i - layer.StartLed, length)
+                                : effect is null ? default : effectRenderer.Sample(effect, color,
+                                    new(phase, i - layer.StartLed, length)
+                                    {
+                                        Audio = input.Audio,
+                                        AudioLevel = audioLevel,
+                                        AudioPeak = audioPeak,
+                                        StripPixelCount = strip.LedCount,
+                                        VideoRow = input.VideoRow
+                                    });
+                            var source = filterOnly ? lower : (sample.R, sample.G, sample.B);
                             foreach (var filter in layer.Filters)
                                 if (filter.Enabled) source = Filter(source, filter);
                             // Filter-only layers interpolate their transformed incoming pixels.
                             source = (source.Item1 * brightness, source.Item2 * brightness, source.Item3 * brightness);
-                            var mode = effect is null && !layer.UseVideoRow ? BlendMode.Normal : layer.Blend;
                             pixels[i] = (Blend(lower.R, source.Item1, mode, layer.Opacity), Blend(lower.G, source.Item2, mode, layer.Opacity), Blend(lower.B, source.Item3, mode, layer.Opacity));
                         }
                     }

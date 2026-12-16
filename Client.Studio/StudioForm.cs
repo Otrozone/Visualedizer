@@ -715,7 +715,7 @@ public sealed partial class StudioForm : Form
             };
         var input = liveMode.Checked ? liveInput : GetPlayerRenderInput();
         if (!liveMode.Checked && playerSeeking) input = input with { Audio = default };
-        effectEditor.SetAudioLevels(input.Audio);
+        effectEditor.SetInput(input);
         if (liveMode.Checked)
         {
             var liveScene = project.Scenes.Any(scene => scene.Id == liveSceneId)

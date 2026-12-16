@@ -116,7 +116,14 @@ internal sealed class EditorView : Panel
                 break;
             case EffectInspector effect:
                 AddText("Name", () => effect.Name, name => effect.Name = name);
-                AddChoice("Type", Enum.GetValues<EffectKind>, () => effect.Kind, kind => effect.Kind = kind, EffectEditor.KindLabel);
+                var type = new Button { AutoSize = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
+                AddField("Type", type);
+                refreshFields.Add(() => type.Text = $"{EffectPicker.Label(effect.Kind)}…");
+                type.Click += (_, _) =>
+                {
+                    if (EffectPicker.Pick(this, effect.Kind) is { } selected && selected != effect.Kind)
+                        Commit(() => effect.Kind = selected);
+                };
                 break;
             case LayerInspector layer:
                 AddText("Name", () => layer.Name, name => layer.Name = name);

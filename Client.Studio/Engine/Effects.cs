@@ -8,6 +8,8 @@ public readonly record struct EffectSampleContext(double Cycles, int PixelIndex,
     public double AudioLevel { get; init; }
     public double AudioPeak { get; init; }
     public int? StripPixelCount { get; init; }
+    public AudioLevels Audio { get; init; }
+    public ReadOnlyMemory<RgbColor> VideoRow { get; init; }
 }
 
 public interface IEffectRenderer
@@ -20,9 +22,14 @@ public sealed class BasicEffectRenderer : IEffectRenderer
 {
     public LinearRgb Sample(EffectDefinition effect, RgbColor primary, EffectSampleContext context)
     {
+        if (effect.Kind == EffectKind.ScreenVideoColors)
+            return SampleVideoRow(context.VideoRow.Span, context.PixelIndex, context.PixelCount);
+
         var a = ToLinear(primary);
         var b = ToLinear(effect.SecondaryColor);
         if (effect.Kind == EffectKind.AudioLevel) return SampleAudioLevel(effect, a, b, context);
+        if (effect.Kind == EffectKind.AudioBands) return SampleAudioBands(effect, a, b, context);
+        if (effect.Kind == EffectKind.SparkleAndFlash) return SampleSparkleAndFlash(effect, a, b, context);
         var t = context.Cycles;
         var phase = Fraction(t);
         var index = effect.Reverse ? context.PixelCount - 1 - context.PixelIndex : context.PixelIndex;
@@ -39,6 +46,41 @@ public sealed class BasicEffectRenderer : IEffectRenderer
             _ => throw new ProjectValidationException("Unsupported effect type.")
         };
     }
+
+    internal static LinearRgb SampleVideoRow(ReadOnlySpan<RgbColor> row, int index, int count)
+    {
+        if (row.IsEmpty) return default;
+        int column = count == 1 ? row.Length / 2 : (int)((long)index * (row.Length - 1) / (count - 1));
+        return ToLinear(row[column]);
+    }
+
+    private static LinearRgb SampleAudioBands(EffectDefinition effect, LinearRgb bass, LinearRgb mid,
+        EffectSampleContext context)
+    {
+        var (color, signal) = (context.PixelIndex * 3 / context.PixelCount) switch
+        {
+            0 => (bass, AudioSignal.Bass),
+            1 => (mid, AudioSignal.Mid),
+            _ => (ToLinear(effect.AudioBandsTrebleColor ?? EffectDefinition.DefaultAudioBandsTrebleColor), AudioSignal.Treble)
+        };
+        return Mix(default, color, context.Audio.Get(signal));
+    }
+
+    private static LinearRgb SampleSparkleAndFlash(EffectDefinition effect, LinearRgb spark, LinearRgb background,
+        EffectSampleContext context)
+    {
+        double cycle = Math.Floor(context.Cycles);
+        double phase = context.Cycles - cycle;
+        int count = context.PixelCount;
+        int width = Math.Clamp((int)Math.Round(count * effect.Width, MidpointRounding.AwayFromZero), 1, count);
+        int start = (int)(Noise(effect.Seed, 0, (ulong)cycle) * (count - width + 1));
+        bool inCluster = context.PixelIndex >= start && context.PixelIndex < start + width;
+        double intensity = inCluster ? 1 - phase : 0;
+        if (effect.SparkleFlashEnabled && cycle % 12 == 11 && phase < 0.25)
+            intensity = Math.Max(intensity, 1 - phase / 0.25);
+        return Mix(background, spark, intensity);
+    }
+
     private static LinearRgb SampleAudioLevel(EffectDefinition effect, LinearRgb primary, LinearRgb secondary,
         EffectSampleContext context)
     {

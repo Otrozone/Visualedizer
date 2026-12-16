@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Drawing.Design;
 using System.Globalization;
 using Visualedizer.Core;
 
@@ -217,13 +218,26 @@ internal sealed class EffectInspector(EffectDefinition effect, Action<Func<Effec
     private EffectDefinition current = effect;
     internal void Update(EffectDefinition value) => current = value;
     [Category("Effect")] public string Name { get => current.Name; set => Change(e => e with { Name = value }); }
-    [Category("Effect")] public EffectKind Kind { get => current.Kind; set => Change(e => e with { Kind = value }); }
+    [Category("Effect"), DisplayName("Type"), TypeConverter(typeof(EffectKindConverter)), Editor(typeof(EffectKindEditor), typeof(UITypeEditor))]
+    public EffectKind Kind { get => current.Kind; set => Change(e => e with { Kind = value }); }
     [Category("Color")] public Color Primary { get => ToColor(current.Color); set => Change(e => e with { Color = ToRgb(value) }); }
     [Category("Color")] public Color Secondary { get => ToColor(current.SecondaryColor); set => Change(e => e with { SecondaryColor = ToRgb(value) }); }
     [Category("Animation")] public double Speed { get => current.Speed; set => Change(e => e with { Speed = value }); }
     [Category("Animation")] public double Width { get => current.Width; set => Change(e => e with { Width = value }); }
     [Category("Animation")] public bool Reverse { get => current.Reverse; set => Change(e => e with { Reverse = value }); }
     [Category("Animation")] public int Seed { get => current.Seed; set => Change(e => e with { Seed = value }); }
+    [Category("Sparkle & Flash"), DisplayName("Full-range flash")]
+    public bool SparkleFlashEnabled { get => current.SparkleFlashEnabled; set => Change(e => e with { SparkleFlashEnabled = value }); }
+    [Category("Audio Bands"), DisplayName("Bass color")]
+    public Color BassColor { get => Primary; set => Primary = value; }
+    [Category("Audio Bands"), DisplayName("Mid color")]
+    public Color MidColor { get => Secondary; set => Secondary = value; }
+    [Category("Audio Bands"), DisplayName("Treble color")]
+    public Color TrebleColor
+    {
+        get => ToColor(current.AudioBandsTrebleColor ?? EffectDefinition.DefaultAudioBandsTrebleColor);
+        set => Change(e => e with { AudioBandsTrebleColor = ToRgb(value) });
+    }
     [Category("Audio Level"), DisplayName("Audio source")]
     public AudioSignal AudioLevelSource { get => current.AudioLevelSource; set => Change(e => e with { AudioLevelSource = value }); }
     [Category("Audio Level"), DisplayName("Fill direction")]

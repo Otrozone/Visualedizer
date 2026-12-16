@@ -21,10 +21,11 @@ internal sealed class EffectEditor : Panel
         Padding = new Padding(8)
     };
     private readonly Label effectName = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-    private readonly ComboBox kind = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly Button kind = new() { AutoSize = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
     private readonly HsvColorPicker primary = new();
     private readonly HsvColorPicker secondary = new();
     private readonly HsvColorPicker background = new();
+    private readonly HsvColorPicker treble = new();
     private readonly ComboBox audioSource = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox audioDirection = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox audioFillStyle = new() { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -47,6 +48,7 @@ internal sealed class EffectEditor : Panel
     private readonly NumericUpDown width = new() { Minimum = 1, Maximum = 100, DecimalPlaces = 2 };
     private readonly NumericUpDown seed = new() { Minimum = int.MinValue, Maximum = int.MaxValue };
     private readonly CheckBox reverse = new() { Text = "Reverse", AutoSize = true };
+    private readonly CheckBox sparkleFlash = new() { AutoSize = true };
     private readonly PreviewStrip preview = new() { Height = 22, Dock = DockStyle.Fill, Margin = new Padding(3, 5, 3, 8) };
     private readonly System.Windows.Forms.Timer previewTimer = new() { Interval = 33 };
     private readonly Stopwatch previewClock = new();
@@ -56,7 +58,8 @@ internal sealed class EffectEditor : Panel
     private readonly Label primaryLabel, secondaryLabel, speedLabel, widthLabel, seedLabel, reverseLabel;
     private readonly Label audioSourceLabel, audioDirectionLabel, audioFillStyleLabel, backgroundLabel;
     private readonly Label audioDashLabel, audioDashLengthLabel, audioPeakHoldLabel;
-    private AudioLevels audioLevels;
+    private readonly Label trebleLabel, sparkleFlashLabel;
+    private ReactiveInput previewInput;
     private AudioPeakHold audioPeakHoldState;
     private double audioPeak;
     private Guid? dashDragEffect;
@@ -91,23 +94,26 @@ internal sealed class EffectEditor : Panel
         audioPeakHoldLabel = AddRow("Peak hold (ms)", audioPeakHold);
         primaryLabel = AddRow("Color", primary);
         secondaryLabel = AddRow("Background", secondary);
+        trebleLabel = AddRow("Treble color", treble);
         backgroundLabel = AddRow("Background", background);
         speedLabel = AddRow("Cycles / sec", speed);
         widthLabel = AddRow("Lit LEDs (%)", width);
         seedLabel = AddRow("Pattern seed", seed);
+        sparkleFlashLabel = AddRow("Full-range flash", sparkleFlash);
         reverseLabel = AddRow("Direction", reverse);
         reverse.AccessibleName = "Reverse direction";
         Controls.Add(fields);
         Controls.Add(empty);
         fields.Visible = false;
 
-        foreach (var value in Enum.GetValues<EffectKind>())
-            kind.Items.Add(KindLabel(value));
         audioSource.Items.AddRange(["RMS", "Bass", "Mid", "Treble"]);
         audioDirection.Items.AddRange(["Start to end", "End to start", "Mid to out"]);
         audioFillStyle.Items.AddRange(["Solid", "Gradient", "Rainbow"]);
-        kind.SelectedIndexChanged += (_, _) =>
-            Change(effect => effect with { Kind = (EffectKind)kind.SelectedIndex });
+        kind.Click += (_, _) =>
+        {
+            if (current is { } effect && EffectPicker.Pick(this, effect.Kind) is { } selected)
+                Change(value => value with { Kind = selected });
+        };
         audioSource.SelectedIndexChanged += (_, _) =>
             Change(effect => effect with { AudioLevelSource = (AudioSignal)audioSource.SelectedIndex });
         audioDirection.SelectedIndexChanged += (_, _) =>
@@ -123,10 +129,13 @@ internal sealed class EffectEditor : Panel
         WireColor(secondary, effect => effect.SecondaryColor, (effect, color) => effect with { SecondaryColor = color });
         WireColor(background, effect => effect.AudioLevelBackground,
             (effect, color) => effect with { AudioLevelBackground = color });
+        WireColor(treble, effect => effect.AudioBandsTrebleColor ?? EffectDefinition.DefaultAudioBandsTrebleColor,
+            (effect, color) => effect with { AudioBandsTrebleColor = color });
         WireNumber(speed, (effect, value) => effect with { Speed = (double)value });
         WireNumber(width, (effect, value) => effect with { Width = (double)(value / 100) });
         WireNumber(seed, (effect, value) => effect with { Seed = (int)value });
         reverse.CheckedChanged += (_, _) => Change(effect => effect with { Reverse = reverse.Checked });
+        sparkleFlash.CheckedChanged += (_, _) => Change(effect => effect with { SparkleFlashEnabled = sparkleFlash.Checked });
         previewTimer.Tick += (_, _) =>
         {
             UpdatePreviewAnimation();
@@ -136,13 +145,6 @@ internal sealed class EffectEditor : Panel
         preview.VisibleChanged += (_, _) => UpdatePreviewAnimation();
     }
 
-    internal static string KindLabel(EffectKind kind) => kind switch
-    {
-        EffectKind.LedStrobe => "LED strobe",
-        EffectKind.AudioLevel => "Audio Level",
-        _ => kind.ToString()
-    };
-
     public void ShowEffect(EffectDefinition? effect)
     {
         if (effect == current) return;
@@ -150,6 +152,7 @@ internal sealed class EffectEditor : Panel
         primary.CancelDrag();
         secondary.CancelDrag();
         background.CancelDrag();
+        treble.CancelDrag();
         dashDragEffect = null;
         Draft = null;
         if (!sameEffect) AutoScrollPosition = Point.Empty;
@@ -164,7 +167,7 @@ internal sealed class EffectEditor : Panel
 
             var type = effect.Kind;
             effectName.Text = effect.Name;
-            kind.SelectedIndex = (int)type;
+            kind.Text = $"{EffectPicker.Label(type)}…";
             speed.Value = (decimal)effect.Speed;
             width.Value = (decimal)effect.Width * 100;
             seed.Value = effect.Seed;
@@ -172,6 +175,8 @@ internal sealed class EffectEditor : Panel
             primary.ShowColor(effect.Color, sameEffect);
             secondary.ShowColor(effect.SecondaryColor, sameEffect);
             background.ShowColor(effect.AudioLevelBackground, sameEffect);
+            treble.ShowColor(effect.AudioBandsTrebleColor ?? EffectDefinition.DefaultAudioBandsTrebleColor, sameEffect);
+            sparkleFlash.Checked = effect.SparkleFlashEnabled;
             audioSource.SelectedIndex = (int)effect.AudioLevelSource;
             audioDirection.SelectedIndex = (int)effect.AudioLevelDirection;
             audioFillStyle.SelectedIndex = (int)effect.AudioLevelFillStyle;
@@ -182,10 +187,13 @@ internal sealed class EffectEditor : Panel
             audioPeakHold.Value = effect.AudioLevelPeakHoldMilliseconds;
 
             bool audioLevel = type == EffectKind.AudioLevel;
+            bool audioBands = type == EffectKind.AudioBands;
+            bool video = type == EffectKind.ScreenVideoColors;
             bool audioGradient = audioLevel && effect.AudioLevelFillStyle == AudioLevelFillStyle.Gradient;
             bool gradient = type == EffectKind.Gradient || audioGradient;
             bool strobe = type == EffectKind.LedStrobe;
             bool sparkle = type == EffectKind.Sparkle;
+            bool sparkleAndFlash = type == EffectKind.SparkleAndFlash;
             bool spatial = type is EffectKind.Gradient or EffectKind.Rainbow or EffectKind.Chase;
             ShowRow(previewLabel, preview, strobe ? "One cycle" : "LED preview", true);
             ShowRow(audioSourceLabel, audioSource, "Audio source", audioLevel);
@@ -198,21 +206,26 @@ internal sealed class EffectEditor : Panel
             ShowRow(primaryLabel, primary, gradient ? "Start color" : type switch
             {
                 EffectKind.Pulse => "Peak color",
-                EffectKind.Sparkle => "Spark color",
+                EffectKind.Sparkle or EffectKind.SparkleAndFlash => "Spark color",
                 EffectKind.LedStrobe => "Flash color",
+                EffectKind.AudioBands => "Bass color",
                 _ => "Color"
-            }, type != EffectKind.Rainbow &&
+            }, !video && type != EffectKind.Rainbow &&
                 (!audioLevel || effect.AudioLevelFillStyle != AudioLevelFillStyle.Rainbow));
             ShowRow(secondaryLabel, secondary, gradient ? "End color" : type switch
             {
                 EffectKind.Pulse => "Low color",
                 EffectKind.LedStrobe => "Off color",
+                EffectKind.AudioBands => "Mid color",
                 _ => "Background"
-            }, audioLevel ? audioGradient : type is not (EffectKind.Solid or EffectKind.Rainbow));
-            ShowRow(speedLabel, speed, strobe ? "Flashes / sec" : "Cycles / sec", !audioLevel && type != EffectKind.Solid && !gradient);
-            ShowRow(widthLabel, width, strobe ? "On time (%)" : sparkle ? "Density (%)" : "Lit LEDs (%)",
-                type is EffectKind.Chase or EffectKind.Sparkle or EffectKind.LedStrobe);
-            ShowRow(seedLabel, seed, "Pattern seed", sparkle);
+            }, audioLevel ? audioGradient : !video && type is not (EffectKind.Solid or EffectKind.Rainbow));
+            ShowRow(trebleLabel, treble, "Treble color", audioBands);
+            ShowRow(speedLabel, speed, strobe ? "Flashes / sec" : "Cycles / sec", !audioLevel && !audioBands && !video &&
+                type != EffectKind.Solid && !gradient);
+            string widthCaption = strobe ? "On time (%)" : sparkle ? "Density (%)" : sparkleAndFlash ? "Cluster width (%)" : "Lit LEDs (%)";
+            ShowRow(widthLabel, width, widthCaption, sparkle || sparkleAndFlash || strobe || type == EffectKind.Chase);
+            ShowRow(seedLabel, seed, "Pattern seed", sparkle || sparkleAndFlash);
+            ShowRow(sparkleFlashLabel, sparkleFlash, "Full-range flash", sparkleAndFlash);
             reverseLabel.Visible = reverse.Visible = spatial;
         }
         finally
@@ -244,18 +257,23 @@ internal sealed class EffectEditor : Panel
         if (Visible) PerformLayout();
     }
 
-    public void SetAudioLevels(AudioLevels levels)
+    public void SetInput(ReactiveInput input)
     {
         if (previewEffect is { Kind: EffectKind.AudioLevel } effect)
         {
-            double level = levels.Get(effect.AudioLevelSource);
+            double level = input.Audio.Get(effect.AudioLevelSource);
             double peak = effect.AudioLevelPeakHoldMilliseconds > 0
                 ? audioPeakHoldState.Update(level, effect.AudioLevelPeakHoldMilliseconds, audioClock.Elapsed)
                 : 0;
-            if (audioLevels.Get(effect.AudioLevelSource) != level || audioPeak != peak) preview.Invalidate();
+            if (previewInput.Audio.Get(effect.AudioLevelSource) != level || audioPeak != peak) preview.Invalidate();
             audioPeak = peak;
         }
-        audioLevels = levels;
+        else if ((previewEffect?.Kind == EffectKind.AudioBands && input.Audio != previewInput.Audio) ||
+            (previewEffect?.Kind == EffectKind.ScreenVideoColors && !input.VideoRow.Equals(previewInput.VideoRow)))
+        {
+            preview.Invalidate();
+        }
+        previewInput = input;
     }
 
     public void ResetAudioPeak()
@@ -393,7 +411,7 @@ internal sealed class EffectEditor : Panel
     {
         if (Disposing || IsDisposed) return;
         bool animate = preview.Visible && previewEffect is
-            { Speed: > 0, Kind: EffectKind.Rainbow or EffectKind.Chase or EffectKind.Pulse or EffectKind.Sparkle };
+            { Speed: > 0, Kind: EffectKind.Rainbow or EffectKind.Chase or EffectKind.Pulse or EffectKind.Sparkle or EffectKind.SparkleAndFlash };
         if (animate == previewClock.IsRunning) return;
         if (animate)
         {
@@ -421,13 +439,19 @@ internal sealed class EffectEditor : Panel
         bool showCycle = effect.Kind == EffectKind.LedStrobe;
         double cycles = GetPreviewCycles();
         int count = Math.Min(96, preview.Width);
-        double audioLevel = effect.Kind == EffectKind.AudioLevel ? audioLevels.Get(effect.AudioLevelSource) : 0;
+        double audioLevel = effect.Kind == EffectKind.AudioLevel ? previewInput.Audio.Get(effect.AudioLevelSource) : 0;
         using var brush = new SolidBrush(Color.Black);
         for (int i = 0; i < count; i++)
         {
             var sample = renderer.Sample(effect, effect.Color, showCycle
                 ? new((double)i / count, 0, 1)
-                : new(cycles, i, count) { AudioLevel = audioLevel, AudioPeak = audioPeak });
+                : new(cycles, i, count)
+                {
+                    Audio = previewInput.Audio,
+                    AudioLevel = audioLevel,
+                    AudioPeak = audioPeak,
+                    VideoRow = previewInput.VideoRow
+                });
             brush.Color = Color.FromArgb((int)Math.Round(sample.R * 255), (int)Math.Round(sample.G * 255),
                 (int)Math.Round(sample.B * 255));
             int left = i * preview.Width / count;

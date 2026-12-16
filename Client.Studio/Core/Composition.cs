@@ -3,7 +3,11 @@ using System.Text.Json.Serialization;
 namespace Visualedizer.Core;
 
 public enum BlendMode { Normal, Add, Multiply, Screen }
-public enum EffectKind { Solid, Gradient, Rainbow, Chase, Pulse, Sparkle, LedStrobe, AudioLevel }
+public enum EffectKind
+{
+    Solid, Gradient, Rainbow, Chase, Pulse, Sparkle, LedStrobe, AudioLevel,
+    SparkleAndFlash, AudioBands, ScreenVideoColors
+}
 public enum AudioResponse { None, Volume, Bass, Mid, Treble }
 public enum AudioSignal { Rms, Bass, Mid, Treble }
 public enum AudioLevelDirection { StartToEnd, EndToStart, MidToOut }
@@ -12,6 +16,7 @@ public enum AudioLevelFillStyle { Solid, Gradient, Rainbow }
 public sealed record EffectDefinition
 {
     public const int MaxAudioLevelPeakHoldMilliseconds = 10_000;
+    public static readonly RgbColor DefaultAudioBandsTrebleColor = new(96, 255, 96);
 
     public required Guid Id { get; init; }
     public required string Name { get; init; }
@@ -36,6 +41,10 @@ public sealed record EffectDefinition
     public int AudioLevelDashPercent { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int AudioLevelPeakHoldMilliseconds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SparkleFlashEnabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RgbColor? AudioBandsTrebleColor { get; init; }
 }
 
 // Filters transform incoming pixels in list order; neutral values are defaults.

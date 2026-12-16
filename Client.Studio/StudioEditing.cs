@@ -4,10 +4,10 @@ namespace Visualedizer.App;
 
 public sealed partial class MainViewModel
 {
-    public Guid AddEffect()
+    public Guid AddEffect(EffectKind kind = EffectKind.Solid, string name = "Solid effect")
     {
         var id = Guid.NewGuid();
-        Edit(p => p with { Effects = [.. p.Effects, new() { Id = id, Name = "Solid effect" }] });
+        Edit(p => p with { Effects = [.. p.Effects, new() { Id = id, Name = name, Kind = kind }] });
         return id;
     }
     public Guid AddScene()
