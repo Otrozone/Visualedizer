@@ -126,6 +126,31 @@ public sealed partial class MainViewModel
 
     public bool IsEffectInUse(Guid id) => Project.Scenes.Any(scene => scene.Layers.Any(layer => layer.EffectId == id));
 
+    internal bool CanApplyEffectToAllLayers(Guid sceneId, Guid layerId) =>
+        EffectToApply(Project.Scenes.Find(scene => scene.Id == sceneId), layerId) is not null;
+
+    internal void ApplyEffectToAllLayers(Guid sceneId, Guid layerId) => EditScene(sceneId, scene =>
+    {
+        if (EffectToApply(scene, layerId) is not Guid effectId) return scene;
+
+        return scene with
+        {
+            Layers = scene.Layers.Select(layer => layer.Id == layerId
+                ? layer
+                : layer with { EffectId = effectId, UseVideoRow = false }).ToList()
+        };
+    });
+
+    private static Guid? EffectToApply(Scene? scene, Guid layerId)
+    {
+        if (scene is null || scene.Layers.Find(layer => layer.Id == layerId) is not { EffectId: Guid effectId, UseVideoRow: false })
+            return null;
+
+        return scene.Layers.Exists(layer => layer.Id != layerId && (layer.EffectId != effectId || layer.UseVideoRow))
+            ? effectId
+            : null;
+    }
+
     public void RemoveEffect(Guid id)
     {
         if (IsEffectInUse(id)) throw new ProjectValidationException("This effect is in use. Reassign or remove its layers first.");

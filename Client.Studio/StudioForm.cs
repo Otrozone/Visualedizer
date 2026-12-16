@@ -300,8 +300,9 @@ public sealed partial class StudioForm : Form
     {
         var menu = new ContextMenuStrip();
         var editEffect = new ToolStripMenuItem("Edit Effect");
+        var applyEffect = new ToolStripMenuItem("Apply Effect to All Layers");
         var makeIndependent = new ToolStripMenuItem("Make Independent");
-        menu.Items.AddRange([editEffect, makeIndependent]);
+        menu.Items.AddRange([editEffect, applyEffect, makeIndependent]);
         layers.Disposed += (_, _) => menu.Dispose();
 
         (Guid Scene, Guid Layer) target = default;
@@ -318,6 +319,15 @@ public sealed partial class StudioForm : Form
                 docking?.ShowPane(StudioDocking.EffectId);
             }
         };
+        applyEffect.Click += (_, _) => Edit(() =>
+        {
+            if (sceneId != target.Scene) return;
+            model.ApplyEffectToAllLayers(target.Scene, target.Layer);
+            layerId = target.Layer;
+            editorSceneSelection = (target.Scene, new Item("Layer", target.Layer));
+            editorCueId = null;
+            editorTrackId = null;
+        });
         makeIndependent.Click += (_, _) => Edit(() =>
         {
             model.MakeIndependent(target.Scene, target.Layer);
@@ -345,6 +355,7 @@ public sealed partial class StudioForm : Form
             target = (scene, layer);
             editEffect.Enabled = makeIndependent.Enabled = model.Project.Scenes.FirstOrDefault(s => s.Id == scene)?.Layers
                 .FirstOrDefault(l => l.Id == layer)?.EffectId is not null;
+            applyEffect.Enabled = model.CanApplyEffectToAllLayers(scene, layer);
             menu.Show(layers, location);
             return true;
         }

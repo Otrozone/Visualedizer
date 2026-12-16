@@ -49,6 +49,8 @@ A **scene** contains layers that can cover several strips. Each layer targets on
 
 Drag a Library effect onto a strip heading in **Scene** to add it at the top, or drop it above or below a row to place it there. Drag a Scene row to reorder it or move it to another strip. The row keeps its settings, and each drop is undoable.
 
+Right-click a Scene layer and choose **Apply Effect to All Layers** to assign its shared effect to the other layers in that scene. The command replaces video-row sources and keeps each layer's placement, filters, and other settings. One Undo restores the previous assignments.
+
 The project format and renderer also support ordered brightness, saturation, and hue filters. Editing those filter parameters currently requires editing the project JSON.
 
 For **Chase**, choose **Start to End** or **End to Start** to loop in either direction. **Bounce** turns around at each end. Set **Trail fade (ms)** to control how long a passed LED takes to fade from the chase color to the background color. A value of **0** turns the trail off.
