@@ -39,12 +39,49 @@ public sealed class BasicEffectRenderer : IEffectRenderer
             EffectKind.Solid => a,
             EffectKind.Gradient => Mix(a, b, x),
             EffectKind.Rainbow => Rainbow(Fraction((double)index / Math.Max(1, context.PixelCount) + phase)),
-            EffectKind.Chase => Fraction((double)index / Math.Max(1, context.PixelCount) - phase) < effect.Width ? a : b,
+            EffectKind.Chase => SampleChase(effect, a, b, t, phase, index, context.PixelCount),
             EffectKind.Pulse => Mix(b, a, (1 + Math.Cos(2 * Math.PI * phase)) / 2),
             EffectKind.Sparkle => Noise(effect.Seed, index, (ulong)Math.Floor(t)) < effect.Width ? a : b,
             EffectKind.LedStrobe => phase < effect.Width ? a : b,
             _ => throw new ProjectValidationException("Unsupported effect type.")
         };
+    }
+
+    private static LinearRgb SampleChase(EffectDefinition effect, LinearRgb foreground, LinearRgb background,
+        double cycles, double phase, int index, int count)
+    {
+        double fadeCycles = effect.Speed * effect.ChaseTrailFadeMilliseconds / 1000;
+        double age;
+        if (effect.ChaseMode == ChaseMode.Bounce)
+        {
+            double width = Math.Max(effect.Width, 1d / count);
+            if (width >= 1) return foreground;
+
+            double travel = 1 - width;
+            double position = (index + 0.5) / count;
+            double start = 2 * travel * Math.Min(phase, 1 - phase);
+            if (position >= start && position <= start + width) return foreground;
+            if (fadeCycles <= 0) return background;
+
+            // A pixel can be left behind on either leg. Find the latest exit without replaying frames.
+            double outboundAge = position < travel
+                ? Fraction(phase - position / (2 * travel))
+                : double.PositiveInfinity;
+            double returnAge = position > width
+                ? Fraction(phase - (1 - (position - width) / (2 * travel)))
+                : double.PositiveInfinity;
+            age = Math.Min(outboundAge, returnAge);
+        }
+        else
+        {
+            double position = (double)index / Math.Max(1, count);
+            if (Fraction(position - phase) < effect.Width) return foreground;
+            if (fadeCycles <= 0) return background;
+            age = Fraction(phase - position);
+        }
+
+        // The first pass has no trail from cycles before the effect started.
+        return age > cycles || age >= fadeCycles ? background : Mix(foreground, background, age / fadeCycles);
     }
 
     internal static LinearRgb SampleVideoRow(ReadOnlySpan<RgbColor> row, int index, int count)

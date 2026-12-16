@@ -46,6 +46,8 @@ internal sealed class EffectEditor : Panel
     };
     private readonly NumericUpDown speed = new() { Minimum = 0, Maximum = 20, DecimalPlaces = 3, Increment = 0.1m };
     private readonly NumericUpDown width = new() { Minimum = 1, Maximum = 100, DecimalPlaces = 2 };
+    private readonly ComboBox chaseMode = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly NumericUpDown chaseTrailFade = new() { Maximum = EffectDefinition.MaxChaseTrailFadeMilliseconds, Increment = 100 };
     private readonly NumericUpDown seed = new() { Minimum = int.MinValue, Maximum = int.MaxValue };
     private readonly CheckBox reverse = new() { Text = "Reverse", AutoSize = true };
     private readonly CheckBox sparkleFlash = new() { AutoSize = true };
@@ -59,6 +61,7 @@ internal sealed class EffectEditor : Panel
     private readonly Label audioSourceLabel, audioDirectionLabel, audioFillStyleLabel, backgroundLabel;
     private readonly Label audioDashLabel, audioDashLengthLabel, audioPeakHoldLabel;
     private readonly Label trebleLabel, sparkleFlashLabel;
+    private readonly Label chaseModeLabel, chaseTrailFadeLabel;
     private ReactiveInput previewInput;
     private AudioPeakHold audioPeakHoldState;
     private double audioPeak;
@@ -98,6 +101,9 @@ internal sealed class EffectEditor : Panel
         backgroundLabel = AddRow("Background", background);
         speedLabel = AddRow("Cycles / sec", speed);
         widthLabel = AddRow("Lit LEDs (%)", width);
+        chaseModeLabel = AddRow("Chase mode", chaseMode);
+        chaseTrailFadeLabel = AddRow("Trail fade (ms)", chaseTrailFade);
+        chaseTrailFade.AccessibleDescription = "Time for a passed LED to fade to the background color. Zero turns the trail off.";
         seedLabel = AddRow("Pattern seed", seed);
         sparkleFlashLabel = AddRow("Full-range flash", sparkleFlash);
         reverseLabel = AddRow("Direction", reverse);
@@ -109,6 +115,7 @@ internal sealed class EffectEditor : Panel
         audioSource.Items.AddRange(["RMS", "Bass", "Mid", "Treble"]);
         audioDirection.Items.AddRange(["Start to end", "End to start", "Mid to out"]);
         audioFillStyle.Items.AddRange(["Solid", "Gradient", "Rainbow"]);
+        chaseMode.Items.AddRange(["Wrap", "Bounce"]);
         kind.Click += (_, _) =>
         {
             if (current is { } effect && EffectPicker.Pick(this, effect.Kind) is { } selected)
@@ -133,6 +140,8 @@ internal sealed class EffectEditor : Panel
             (effect, color) => effect with { AudioBandsTrebleColor = color });
         WireNumber(speed, (effect, value) => effect with { Speed = (double)value });
         WireNumber(width, (effect, value) => effect with { Width = (double)(value / 100) });
+        chaseMode.SelectedIndexChanged += (_, _) => Change(effect => effect with { ChaseMode = (ChaseMode)chaseMode.SelectedIndex });
+        WireNumber(chaseTrailFade, (effect, value) => effect with { ChaseTrailFadeMilliseconds = (int)value });
         WireNumber(seed, (effect, value) => effect with { Seed = (int)value });
         reverse.CheckedChanged += (_, _) => Change(effect => effect with { Reverse = reverse.Checked });
         sparkleFlash.CheckedChanged += (_, _) => Change(effect => effect with { SparkleFlashEnabled = sparkleFlash.Checked });
@@ -170,6 +179,8 @@ internal sealed class EffectEditor : Panel
             kind.Text = $"{EffectPicker.Label(type)}…";
             speed.Value = (decimal)effect.Speed;
             width.Value = (decimal)effect.Width * 100;
+            chaseMode.SelectedIndex = (int)effect.ChaseMode;
+            chaseTrailFade.Value = effect.ChaseTrailFadeMilliseconds;
             seed.Value = effect.Seed;
             reverse.Checked = effect.Reverse;
             primary.ShowColor(effect.Color, sameEffect);
@@ -194,7 +205,8 @@ internal sealed class EffectEditor : Panel
             bool strobe = type == EffectKind.LedStrobe;
             bool sparkle = type == EffectKind.Sparkle;
             bool sparkleAndFlash = type == EffectKind.SparkleAndFlash;
-            bool spatial = type is EffectKind.Gradient or EffectKind.Rainbow or EffectKind.Chase;
+            bool chase = type == EffectKind.Chase;
+            bool spatial = chase || type is EffectKind.Gradient or EffectKind.Rainbow;
             ShowRow(previewLabel, preview, strobe ? "One cycle" : "LED preview", true);
             ShowRow(audioSourceLabel, audioSource, "Audio source", audioLevel);
             ShowRow(audioDirectionLabel, audioDirection, "Fill direction", audioLevel);
@@ -223,7 +235,9 @@ internal sealed class EffectEditor : Panel
             ShowRow(speedLabel, speed, strobe ? "Flashes / sec" : "Cycles / sec", !audioLevel && !audioBands && !video &&
                 type != EffectKind.Solid && !gradient);
             string widthCaption = strobe ? "On time (%)" : sparkle ? "Density (%)" : sparkleAndFlash ? "Cluster width (%)" : "Lit LEDs (%)";
-            ShowRow(widthLabel, width, widthCaption, sparkle || sparkleAndFlash || strobe || type == EffectKind.Chase);
+            ShowRow(widthLabel, width, widthCaption, sparkle || sparkleAndFlash || strobe || chase);
+            ShowRow(chaseModeLabel, chaseMode, "Chase mode", chase);
+            ShowRow(chaseTrailFadeLabel, chaseTrailFade, "Trail fade (ms)", chase);
             ShowRow(seedLabel, seed, "Pattern seed", sparkle || sparkleAndFlash);
             ShowRow(sparkleFlashLabel, sparkleFlash, "Full-range flash", sparkleAndFlash);
             reverseLabel.Visible = reverse.Visible = spatial;

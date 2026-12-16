@@ -51,6 +51,8 @@ Drag a Library effect onto a strip heading in **Scene** to add it at the top, or
 
 The project format and renderer also support ordered brightness, saturation, and hue filters. Editing those filter parameters currently requires editing the project JSON.
 
+For **Chase**, choose **Wrap** to loop around the strip or **Bounce** to reverse at each end. Set **Trail fade (ms)** to control how long a passed LED takes to fade from the chase color to the background color. A value of **0** turns the trail off.
+
 ### Manage Library items
 
 Select a scene, effect, controller, or strip in the **Library**, or select a layer or strip heading in **Scene**. **Editor** opens a form for common fields, and **Inspector** shows the same object's properties in a grid. Changes in either view update both. Stop LED output before editing hardware settings.

@@ -226,6 +226,14 @@ internal sealed class EffectInspector(EffectDefinition effect, Action<Func<Effec
     [Category("Animation")] public double Width { get => current.Width; set => Change(e => e with { Width = value }); }
     [Category("Animation")] public bool Reverse { get => current.Reverse; set => Change(e => e with { Reverse = value }); }
     [Category("Animation")] public int Seed { get => current.Seed; set => Change(e => e with { Seed = value }); }
+    [Category("Chase"), DisplayName("Chase mode")]
+    public ChaseMode ChaseMode { get => current.ChaseMode; set => Change(e => e with { ChaseMode = value }); }
+    [Category("Chase"), DisplayName("Trail fade (ms)"), Description("Time for a passed LED to fade to the background color. 0 turns the trail off.")]
+    public int ChaseTrailFadeMilliseconds
+    {
+        get => current.ChaseTrailFadeMilliseconds;
+        set => Change(e => e with { ChaseTrailFadeMilliseconds = value });
+    }
     [Category("Sparkle & Flash"), DisplayName("Full-range flash")]
     public bool SparkleFlashEnabled { get => current.SparkleFlashEnabled; set => Change(e => e with { SparkleFlashEnabled = value }); }
     [Category("Audio Bands"), DisplayName("Bass color")]

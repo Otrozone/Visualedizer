@@ -12,10 +12,12 @@ public enum AudioResponse { None, Volume, Bass, Mid, Treble }
 public enum AudioSignal { Rms, Bass, Mid, Treble }
 public enum AudioLevelDirection { StartToEnd, EndToStart, MidToOut }
 public enum AudioLevelFillStyle { Solid, Gradient, Rainbow }
+public enum ChaseMode { Wrap, Bounce }
 
 public sealed record EffectDefinition
 {
     public const int MaxAudioLevelPeakHoldMilliseconds = 10_000;
+    public const int MaxChaseTrailFadeMilliseconds = 10_000;
     public static readonly RgbColor DefaultAudioBandsTrebleColor = new(96, 255, 96);
 
     public required Guid Id { get; init; }
@@ -27,6 +29,10 @@ public sealed record EffectDefinition
     public double Width { get; init; } = 0.2;
     public bool Reverse { get; init; }
     public int Seed { get; init; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ChaseMode ChaseMode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ChaseTrailFadeMilliseconds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public AudioSignal AudioLevelSource { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -118,6 +124,9 @@ internal static class CompositionValidator
             Require(effect is not null, "An effect cannot be null.");
             Identity(effect!.Id, effect.Name); effects.Add(effect.Id);
             Require(Enum.IsDefined(effect.Kind), "Effect type is invalid.");
+            Require(Enum.IsDefined(effect.ChaseMode), "Chase mode is invalid.");
+            Require(effect.ChaseTrailFadeMilliseconds is >= 0 and <= EffectDefinition.MaxChaseTrailFadeMilliseconds,
+                "Chase trail fade must be 0–10,000 ms.");
             Require(Enum.IsDefined(effect.AudioLevelSource) && Enum.IsDefined(effect.AudioLevelDirection) &&
                 Enum.IsDefined(effect.AudioLevelFillStyle), "Audio Level settings are invalid.");
             Require(effect.AudioLevelDashPercent is >= 0 and <= 100, "Audio Level dash length must be 0–100%.");
