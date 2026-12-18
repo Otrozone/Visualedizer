@@ -4,7 +4,7 @@ namespace Visualedizer.Engine;
 
 public static class CueScheduler
 {
-    public static Cue? Evaluate(IReadOnlyList<Cue> cues, double position)
+    public static Cue? Evaluate(IEnumerable<Cue> cues, double position)
     {
         Cue? active = null;
         foreach (var cue in cues)

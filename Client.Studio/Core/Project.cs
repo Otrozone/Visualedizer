@@ -34,11 +34,12 @@ public sealed record MediaSource(Guid Id, string Path);
 public sealed record PlaylistEntry(Guid Id, Guid MediaId)
 {
     public List<Cue> Cues { get; init; } = [];
+    public List<TimelineRow> Rows { get; init; } = [];
 }
 
 public sealed record StudioProject
 {
-    public const int CurrentVersion = 7;
+    public const int CurrentVersion = 8;
     public required int FormatVersion { get; init; }
     public required string Name { get; init; }
     public required List<Device> Devices { get; init; }
@@ -52,6 +53,7 @@ public sealed record StudioProject
     public List<MediaSource> MediaSources { get; init; } = [];
     public List<PlaylistEntry> Playlist { get; init; } = [];
     public List<Cue> DemoCues { get; init; } = [];
+    public List<TimelineRow> DemoRows { get; init; } = [];
 }
 
 public class ProjectValidationException(string message) : Exception(message);

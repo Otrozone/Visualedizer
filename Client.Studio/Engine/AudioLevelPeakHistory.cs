@@ -23,7 +23,7 @@ public struct AudioPeakHold
 public sealed class AudioLevelPeakHistory
 {
     private readonly Func<TimeSpan> clock;
-    private readonly Dictionary<Guid, LayerPeak> layers = [];
+    private readonly Dictionary<(Guid Source, Guid? Cue), LayerPeak> layers = [];
     private (Guid? Scene, Guid? Cue) context;
     private TimeSpan frameTime;
     private long frame;
@@ -46,9 +46,10 @@ public sealed class AudioLevelPeakHistory
         frame++;
     }
 
-    internal double Sample(Guid layer, EffectDefinition effect, double level)
+    internal double Sample(Guid source, EffectDefinition effect, double level, Guid? cue = null)
     {
-        if (!layers.TryGetValue(layer, out var state) || state.Effect != effect.Id ||
+        var key = (source, cue);
+        if (!layers.TryGetValue(key, out var state) || state.Effect != effect.Id ||
             state.Source != effect.AudioLevelSource || state.HoldMilliseconds != effect.AudioLevelPeakHoldMilliseconds)
         {
             state = new(effect.Id, effect.AudioLevelSource, effect.AudioLevelPeakHoldMilliseconds, frame, default);
@@ -56,7 +57,7 @@ public sealed class AudioLevelPeakHistory
 
         var peak = state.Peak;
         double value = peak.Update(level, state.HoldMilliseconds, frameTime);
-        layers[layer] = state with { Frame = frame, Peak = peak };
+        layers[key] = state with { Frame = frame, Peak = peak };
         return value;
     }
 

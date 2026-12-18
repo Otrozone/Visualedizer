@@ -136,6 +136,7 @@ public sealed partial class StudioForm
         {
             sceneDrag = null;
             SetSceneDrop(null);
+            SetDropPreview(null);
         }
     }
 

@@ -177,9 +177,17 @@ internal sealed class DeviceEditor : Form
         try { ProjectValidator.Validate(candidate); }
         catch (ProjectValidationException error) { message.Text = error.Message; return; }
         var removedLayers = project.Scenes.Sum(s => s.Layers.Count) - candidate.Scenes.Sum(s => s.Layers.Count);
-        if (removedLayers > 0 && MessageBox.Show(this,
-                $"The removed strips are used by {removedLayers} layer(s). Apply and remove those layers from their scenes?",
-                "Remove affected layers", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        int removedRows = project.DemoRows.Count - candidate.DemoRows.Count +
+            project.Playlist.Sum(entry => entry.Rows.Count) - candidate.Playlist.Sum(entry => entry.Rows.Count);
+        int removedCues = project.DemoCues.Count - candidate.DemoCues.Count +
+            project.Playlist.Sum(entry => entry.Cues.Count) - candidate.Playlist.Sum(entry => entry.Cues.Count);
+        var affected = new List<string>();
+        if (removedLayers > 0) affected.Add($"{removedLayers} Scene layer(s)");
+        if (removedRows > 0) affected.Add($"{removedRows} Timeline row(s)");
+        if (removedCues > 0) affected.Add($"{removedCues} cue(s)");
+        if (affected.Count > 0 && MessageBox.Show(this,
+                $"Removing these strips also removes {string.Join(", ", affected)}. Apply these changes?",
+                "Remove affected layers and rows", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
         DialogResult = DialogResult.OK;
         Close();

@@ -48,11 +48,13 @@ public sealed class JsonProjectStore : IProjectStore
             return root.Deserialize<StudioProject>(Options)!;
 
         var migrated = JsonNode.Parse(root.GetRawText())!.AsObject();
+        migrated["formatVersion"] = StudioProject.CurrentVersion;
+        if (version == 7) return migrated.Deserialize<StudioProject>(Options)!;
+
         if (migrated.ContainsKey("mediaSources") || migrated.ContainsKey("playlist") || migrated.ContainsKey("demoCues"))
             throw new ProjectValidationException("Playlist data requires project format version 7.");
         var cues = migrated.Remove("cues", out var legacyCues) ? legacyCues : new JsonArray();
         migrated.Remove("mediaPath", out var legacyPath);
-        migrated["formatVersion"] = StudioProject.CurrentVersion;
         if (legacyPath is null)
             migrated["demoCues"] = cues;
         else
@@ -144,7 +146,8 @@ public sealed class JsonProjectStore : IProjectStore
         };
 
         List<Cue> RemapCues(List<Cue> cues) => cues.Select(cue =>
-            replacedScenes.TryGetValue(cue.SceneId, out var sceneId) ? cue with { SceneId = sceneId } : cue).ToList();
+            cue.SceneId is Guid source && replacedScenes.TryGetValue(source, out var sceneId)
+                ? cue with { SceneId = sceneId } : cue).ToList();
 
         Guid NewLayerId()
         {

@@ -11,30 +11,55 @@ internal sealed class NameProperties(Func<string> getName, Action<string> change
     public string Name { get => getName(); set => changeName(value.Trim()); }
 }
 
-internal sealed class CueProperties(Cue cue, SceneChoice[] scenes, Action<Guid> assign)
+internal sealed class CueProperties(Cue cue, Action<Func<Cue, Cue>> edit)
 {
     private Cue current = cue;
-    internal SceneChoice[] Scenes { get; private set; } = scenes;
+    internal bool UsesEffect => current.RowId is not null;
+    internal SceneChoice[] Scenes { get; private set; } = [];
+    internal EffectChoice[] Effects { get; private set; } = [];
     internal SceneChoice AssignedScene
     {
         get => Scenes.Single(scene => scene.Id == current.SceneId);
         set
         {
             if (value.Id == current.SceneId) return;
-            assign(value.Id);
-            current = current with { SceneId = value.Id };
+            Change(cue => cue with { SceneId = value.Id });
+        }
+    }
+    internal EffectChoice AssignedEffect
+    {
+        get => Effects.Single(effect => effect.Id == current.EffectId);
+        set
+        {
+            if (value.Id != current.EffectId) Change(cue => cue with { EffectId = value.Id });
         }
     }
 
-    [Category("Cue")] public string Scene => AssignedScene.Label;
+    [Category("Cue"), DisplayName("Source")] public string Source => UsesEffect ? AssignedEffect.Label : AssignedScene.Label;
     [Category("Cue"), DisplayName("Start (s)")] public double StartSeconds => current.Time;
     [Category("Cue"), DisplayName("End (s)")] public double? EndSeconds => current.EndTime;
     [Category("Cue"), DisplayName("Duration (s)")] public double? DurationSeconds => current.EndTime - current.Time;
 
-    internal void Update(Cue cue, SceneChoice[] scenes)
+    internal void Update(Cue cue, StudioProject project)
     {
         current = cue;
-        Scenes = scenes;
+        if (UsesEffect)
+            Effects = EffectChoice.FromEffects(project.Effects).Where(effect => effect.Id is not null).ToArray();
+        else
+            Scenes = SceneChoice.FromScenes(project.Scenes);
+    }
+
+    internal void SetStart(string text) => Change(cue => cue with { Time = ParseSeconds(text) });
+    internal void SetEnd(string text) => Change(cue => cue with { EndTime = ParseSeconds(text) });
+
+    private static double ParseSeconds(string text) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out double value) && double.IsFinite(value)
+            ? value : throw new ProjectValidationException("Enter a time in seconds.");
+
+    private void Change(Func<Cue, Cue> change)
+    {
+        edit(change);
+        current = change(current);
     }
 }
 

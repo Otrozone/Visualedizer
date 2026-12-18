@@ -63,7 +63,7 @@ Right-click the **Scenes** or **Effects** group to add an item to that group.
 
 Right-click a scene or effect for **Rename**, **Duplicate**, or **Delete**. With the row selected, **F2** edits its name in place. Press **Enter** to save the name or **Esc** to cancel. **Delete** opens the deletion confirmation.
 
-A copied scene has its own layers, which use the original effects and strips. In Live Input, click the scene or press **Enter** to preview it. To delete an effect in use, reassign or remove its layers first. Deleting a scene removes its timeline cues. Undo restores the scene and its cues.
+A copied scene has its own layers, which use the original effects and strips. In Live Input, click the scene or press **Enter** to preview it. To delete an effect in use, first reassign or remove the layers and Timeline cues that reference it. Deleting a scene removes its Timeline cues. Undo restores the scene and its cues.
 
 ## Player and timeline
 
@@ -71,14 +71,16 @@ Use **View → Playlist** to show the queue. **Add Files** and **Open media** in
 
 Select a track to see its details in **Editor** and **Inspector**. Double-click it or press **Enter** to load it paused in Video Preview. Use **Move Up**, **Move Down**, or **Remove** to edit the queue. Each occurrence of a file has its own cues. Playback follows the playlist order and stops at the last track or at a file that cannot play. Use **Relink** on the track or its Library source to recover a moved file. Format support depends on the codecs and WebView2 Runtime. The demo transport is available when the playlist is empty.
 
-- Click the ruler to seek. Select a scene, position the playhead, then choose **+ Cue** to place a marker.
-- Choose **+ Duration Cue** to place a five-second rectangle at the playhead, shortened if the media ends sooner. Drag the middle to move it or either edge to resize it. Select a marker or rectangle to see its timing and change its assigned Scene in **Editor**.
-- Drag a cue diamond to change its time. Select a diamond and use **Remove cue** to delete it.
+- Use **Rows → Add Row** to choose an LED strip. Each playlist occurrence and the demo have their own rows. You can add multiple rows for one strip, move them up or down, and set each row's **Blend** to Normal, Add, Multiply, or Screen. The top row is composited last.
+- Click the ruler to seek. On a strip row, choose **+ Effect** and pick a Library Effect to place a five-second box at the playhead. **+ Cue** places a point cue with an Effect. You can also drag an Effect from the Library to a strip row to place a box at the drop time. Boxes are shortened at the end of loaded media.
+- On the **All Strips** lane, select a Scene in the Library and choose **+ Cue** or **+ Duration Cue**. Scene cues play across their configured strips and supply the base beneath the strip rows.
+- Drag a cue diamond to change its time. Drag a box by the middle to move it or either edge to resize it. To move an Effect box to another strip row, drag its middle onto that row. Hold **Ctrl** when dropping to copy the box. Scroll while dragging to reach more rows. Select a cue to reassign its source in **Editor**. For an Effect box, you can also edit **Start (s)** and **End (s)** there. Press **Del** while the Timeline has focus or choose **Remove cue** to delete the selected cue.
+- Drag from empty space in the cue lanes to select every duration box the selection rectangle touches. **Shift-click** adds or removes individual boxes. Drag any selected box to move the group, or drag an edge to resize that edge on all selected boxes. Moving across strip rows preserves the spacing between rows. **Ctrl** copies the group when you drop it, and **Del** removes the group. Each operation takes one Undo.
 - Turn on **Snap** to align cue edits to the playhead or another cue’s start or end. Moving a duration cue snaps the nearer edge and keeps its length.
 - Turn on **Snap to beats** to align new cues, dragged cues, and resized cue edges to nearby detected or filled beats.
-- Middle-drag the timeline to pan. Scroll over the ruler or cue lane to zoom around the pointer. **Zoom in** and **Zoom out** use the center of the visible range, and **Fit** shows the full duration.
+- Middle-drag the timeline to pan. Scroll over the ruler or cue lane to zoom around the pointer. Scroll over the row headings, hold **Shift** while scrolling, or use the scrollbar to reach more rows and analysis lanes. **Zoom in** and **Zoom out** use the center of the visible range, and **Fit** shows the full duration.
 - Turn on **Follow playhead** to keep the playhead visible during playback and after seeking. It starts off so you can inspect any part of the timeline while playback continues.
-- Studio uses the active cue with the latest start. Point cues stay active from their start, and duration cues stay active until their end. When a duration cue ends, an earlier cue can resume. The LEDs stay off when no cue is active. Effect time is measured from the cue's start.
+- Each row uses its active cue with the latest start. Point cues stay active from their start, and duration cues stay active until their end. When a duration cue ends, an earlier cue can resume. The LEDs stay off when no cue is active. Effect time is measured from the cue's start.
 - A layer with **Use video row** enabled gets its colors from the middle row of the video. **Audio brightness** scales the layer by media Volume, Bass, Mid, or Treble.
 
 Use **Analysis track** in Video Preview to choose an audio stream from the loaded file. **Analyze** runs a background scan and reports decoded duration, mono RMS, peak, and estimated tempo when available. **Cancel** stops the scan. Playback controls remain available during the scan, and loading another file cancels the previous job. The track selector applies to analysis. WebView2 handles audible playback.
@@ -124,7 +126,7 @@ Project limits are **32 controllers**, **8 strips per controller**, **16,384 LED
 
 **File → Save** (**Ctrl+S**) updates the current project file or asks for a filename on the first save. **File → Save As** (**Ctrl+Shift+S**) asks for a filename and makes that file the current project. **File → Open project** (**Ctrl+O**) opens a Studio JSON file.
 
-Projects save in format version 7. Studio opens versions 1 through 6 and moves the previous media link and its cues into the first playlist entry. Cues from projects without a media link move to the demo timeline. Studio turns each saved Look from versions 1 through 3 into a Scene with the Look's name and layer order. A Look that was the sole user of a single Scene takes that Scene's place. Multi-scene Looks get their own layers while effects stay shared. Studio also fills in missing Live Input settings, using your previous audio ranges if available.
+Projects save in format version 8. Studio opens versions 1 through 7 with their existing Scene cues on the **All Strips** lane. For versions 1 through 6, Studio moves the previous media link and its cues into the first playlist entry. Cues from projects without a media link move to the demo timeline. Studio turns each saved Look from versions 1 through 3 into a Scene with the Look's name and layer order. A Look that was the sole user of a single Scene takes that Scene's place. Multi-scene Looks get their own layers while effects stay shared. Studio also fills in missing Live Input settings, using your previous audio ranges if available.
 
 The project saves the Media library, playlist order, and each track's cues. Media in the project folder or its subfolders uses a relative path, so you can move those files together. When you reopen the project, the first track loads paused and LED output is stopped.
 

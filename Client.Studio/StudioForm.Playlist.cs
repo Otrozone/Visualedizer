@@ -23,6 +23,10 @@ public sealed partial class StudioForm
         ? model.Project.Playlist.FirstOrDefault(entry => entry.Id == id)?.Cues ?? []
         : model.Project.DemoCues;
 
+    private IReadOnlyList<TimelineRow> TimelineRows => loadedTrackId is Guid id
+        ? model.Project.Playlist.FirstOrDefault(entry => entry.Id == id)?.Rows ?? []
+        : model.Project.DemoRows;
+
     private void WirePlaylist()
     {
         var commands = new ToolStrip { Dock = DockStyle.Top, GripStyle = ToolStripGripStyle.Hidden };
@@ -67,8 +71,7 @@ public sealed partial class StudioForm
         {
             editorCueId = null;
             editorSceneSelection = null;
-            timeline.Selected = null;
-            timeline.Invalidate();
+            timeline.ClearCueSelection();
         }
         UpdatePlaylistCommands();
         RefreshEditor();
@@ -129,7 +132,7 @@ public sealed partial class StudioForm
                 selectedTrackId = editorTrackId = id;
                 editorCueId = null;
                 editorSceneSelection = null;
-                timeline.Selected = null;
+                timeline.ClearCueSelection();
                 if (open) LoadTrack(id);
             }
         });
@@ -147,7 +150,7 @@ public sealed partial class StudioForm
             selectedTrackId = editorTrackId = model.AppendMedia(id);
             editorCueId = null;
             editorSceneSelection = null;
-            timeline.Selected = null;
+            timeline.ClearCueSelection();
         });
         docking?.ShowPane(StudioDocking.PlaylistId);
     }
@@ -171,8 +174,8 @@ public sealed partial class StudioForm
     private void RemoveSelectedTrack()
     {
         if (busy || model.Project.Playlist.FirstOrDefault(entry => entry.Id == selectedTrackId) is not { } entry) return;
-        if (entry.Cues.Count > 0 && MessageBox.Show(playlistPane.FindForm() ?? this,
-            $"Remove this track and its {entry.Cues.Count} cues?", "Remove playlist track",
+        if ((entry.Cues.Count > 0 || entry.Rows.Count > 0) && MessageBox.Show(playlistPane.FindForm() ?? this,
+            $"Remove this track, its {entry.Rows.Count} strip rows and {entry.Cues.Count} cues?", "Remove playlist track",
             MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
         Edit(() =>
         {
@@ -232,8 +235,10 @@ public sealed partial class StudioForm
         playerMediaPath = source?.Path;
         playerMediaError = null;
         editorCueId = null;
-        timeline.Selected = null;
-        timeline.Capture = false;
+        timeline.ClearCueSelection();
+        timeline.SelectedRowId = null;
+        SetDropPreview(null);
+        timeline.ResetLaneScroll();
         ResetPlayerTransport();
         video.SetMedia(playerMediaPath, play);
     }

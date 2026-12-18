@@ -62,14 +62,13 @@ public sealed partial class StudioForm
         switch (item)
         {
             case { Kind: "Cue" } when cue is not null:
-                var scenes = SceneChoice.FromScenes(project.Scenes);
-                if (editorProperties is CueProperties cueProperties)
-                    cueProperties.Update(cue, scenes);
-                else
+                if (editorProperties is not CueProperties cueProperties)
                 {
                     var entryId = loadedTrackId;
-                    editorProperties = new CueProperties(cue, scenes, id => model.EditCue(entryId, cue.Id, current => current with { SceneId = id }));
+                    cueProperties = new CueProperties(cue, change => model.EditCue(entryId, cue.Id, change));
+                    editorProperties = cueProperties;
                 }
+                cueProperties.Update(cue, project);
                 break;
             case { Kind: "Track" } when track is not null:
                 editorProperties = DescribeTrack(track);
@@ -130,6 +129,7 @@ public sealed partial class StudioForm
             var caption = item.Kind switch
             {
                 "Strip" => "LED strip",
+                "Cue" when timeline.SelectedCueIds.Count > 1 => $"Primary cue ({timeline.SelectedCueIds.Count} selected)",
                 "Cue" => cue?.EndTime is null ? "Point cue" : "Duration cue",
                 _ => item.Kind
             };

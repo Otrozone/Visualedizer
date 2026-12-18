@@ -26,6 +26,15 @@ public sealed partial class MainViewModel
     public void EditCue(Guid? entryId, Guid cueId, Func<Cue, Cue> edit) =>
         EditCues(entryId, cues => cues.Select(cue => cue.Id == cueId ? edit(cue) : cue).ToList());
 
+    internal void EditTimelineRows(Guid? entryId, Action<List<TimelineRow>, List<Cue>> edit) => Edit(project =>
+    {
+        if (entryId is null)
+            edit(project.DemoRows, project.DemoCues);
+        else if (project.Playlist.Find(entry => entry.Id == entryId) is { } entry)
+            edit(entry.Rows, entry.Cues);
+        return project;
+    });
+
     internal Guid? ImportMedia(IEnumerable<string> paths, bool addToPlaylist)
     {
         Guid? firstEntry = null;
@@ -124,7 +133,8 @@ public sealed partial class MainViewModel
         return copyId;
     }
 
-    public bool IsEffectInUse(Guid id) => Project.Scenes.Any(scene => scene.Layers.Any(layer => layer.EffectId == id));
+    public bool IsEffectInUse(Guid id) => Project.Scenes.Any(scene => scene.Layers.Any(layer => layer.EffectId == id)) ||
+        Project.DemoCues.Concat(Project.Playlist.SelectMany(entry => entry.Cues)).Any(cue => cue.EffectId == id);
 
     internal bool CanApplyEffectToAllLayers(Guid sceneId, Guid layerId) =>
         EffectToApply(Project.Scenes.Find(scene => scene.Id == sceneId), layerId) is not null;
@@ -153,7 +163,7 @@ public sealed partial class MainViewModel
 
     public void RemoveEffect(Guid id)
     {
-        if (IsEffectInUse(id)) throw new ProjectValidationException("This effect is in use. Reassign or remove its layers first.");
+        if (IsEffectInUse(id)) throw new ProjectValidationException("This effect is in use. Reassign or remove its layers or cues first.");
         Edit(p => p with { Effects = p.Effects.Where(e => e.Id != id).ToList() });
     }
     public void RemoveScene(Guid id) => Edit(p => p with

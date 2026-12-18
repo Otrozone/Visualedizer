@@ -95,8 +95,14 @@ public sealed record Scene
 
 public enum CueOrigin { Manual, Generated }
 
-public sealed record Cue(Guid Id, double Time, Guid SceneId)
+public sealed record TimelineRow(Guid Id, Guid StripId, BlendMode Blend = BlendMode.Normal);
+
+public sealed record Cue(Guid Id, double Time, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SceneId)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? RowId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? EffectId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? EndTime { get; init; }
     public bool Enabled { get; init; } = true;
@@ -179,12 +185,21 @@ internal static class CompositionValidator
         {
             Require(entry is not null && entry.Id != Guid.Empty && ids.Add(entry.Id), "Playlist entries need unique IDs.");
             Require(sources.Contains(entry!.MediaId), "A playlist entry references missing media.");
-            ValidateCues(entry.Cues);
+            ValidateTimeline(entry.Rows, entry.Cues);
         }
-        ValidateCues(project.DemoCues);
+        ValidateTimeline(project.DemoRows, project.DemoCues);
 
-        void ValidateCues(List<Cue>? cues)
+        void ValidateTimeline(List<TimelineRow>? rows, List<Cue>? cues)
         {
+            Require(rows is not null, "Timeline rows are required.");
+            var rowIds = new HashSet<Guid>();
+            foreach (var row in rows!)
+            {
+                Require(row is not null && row.Id != Guid.Empty && ids.Add(row.Id), "Timeline rows need unique IDs.");
+                Require(strips.Contains(row!.StripId), "A timeline row references a missing strip.");
+                Require(Enum.IsDefined(row.Blend), "Timeline row blend mode is invalid.");
+                rowIds.Add(row.Id);
+            }
             Require(cues is not null, "Timeline cues are required.");
             foreach (var cue in cues!)
             {
@@ -194,7 +209,15 @@ internal static class CompositionValidator
                 Require(cue.EndTime is null || (cue.EndTime > cue.Time && cue.EndTime < TimeSpan.MaxValue.TotalSeconds),
                     "A duration cue needs a finite end time later than its start.");
                 Require(Enum.IsDefined(cue.Origin), "Cue origin is invalid.");
-                Require(scenes.Contains(cue.SceneId), "A timeline cue references a missing scene.");
+                if (cue.RowId is Guid rowId)
+                {
+                    Require(rowIds.Contains(rowId), "A cue references a row outside its timeline.");
+                    Require(cue.SceneId is null && cue.EffectId is Guid effectId && effects.Contains(effectId),
+                        "A strip row cue needs an existing effect.");
+                }
+                else
+                    Require(cue.EffectId is null && cue.SceneId is Guid sceneId && scenes.Contains(sceneId),
+                        "An All Strips cue needs an existing scene.");
             }
         }
     }

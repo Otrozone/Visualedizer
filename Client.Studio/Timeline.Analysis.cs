@@ -4,7 +4,6 @@ namespace Visualedizer.WinForms;
 
 public sealed partial class Timeline
 {
-    private const int AnalysisTop = 75;
     private const int AnalysisRows = 6;
     private static readonly string[] AnalysisLabels = ["BEATS", "ONSETS", "RMS", "BANDS", "SECTIONS", "TONE"];
     private static readonly string[] PitchNames = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
@@ -13,10 +12,11 @@ public sealed partial class Timeline
     public void SetAudioAnalysis(AudioAnalysis? result)
     {
         analysis = result;
-        Invalidate();
+        UpdateLaneScroll();
     }
 
-    private int AnalysisRowHeight => Math.Max(Font.Height + 1, Math.Min(19, (Height - AnalysisTop) / AnalysisRows));
+    private int AnalysisTop => RulerHeight + CueLanesHeight - LaneOffset;
+    private int AnalysisRowHeight => Math.Max(Font.Height + 1, 19);
     private int AnalysisY(int row) => AnalysisTop + row * AnalysisRowHeight;
 
     private void DrawAudioAnalysisLabels(Graphics g, Pen grid)
@@ -25,8 +25,9 @@ public sealed partial class Timeline
         for (int row = 0; row < AnalysisRows; row++)
         {
             int y = AnalysisY(row);
-            TextRenderer.DrawText(g, AnalysisLabels[row], Font, new Point(9, y), ForeColor);
-            g.DrawLine(grid, 0, AnalysisY(row + 1), Width, AnalysisY(row + 1));
+            TextRenderer.DrawText(g, AnalysisLabels[row], Font, new Point(9, y), ForeColor,
+                TextFormatFlags.PreserveGraphicsClipping);
+            g.DrawLine(grid, 0, AnalysisY(row + 1), ContentWidth, AnalysisY(row + 1));
         }
     }
 

@@ -103,13 +103,22 @@ internal sealed class EditorView : Panel
                 AddReadOnly("Duration", () => media.Duration);
                 break;
             case CueProperties cue:
-                AddChoice("Scene", () => cue.Scenes, () => cue.AssignedScene, scene => cue.AssignedScene = scene, scene => scene.Label);
-                AddReadOnly("Start (s)", () => cue.StartSeconds.ToString("0.###"));
-                if (cue.EndSeconds is not null)
+                if (cue.UsesEffect)
                 {
-                    AddReadOnly("End (s)", () => cue.EndSeconds?.ToString("0.###") ?? "");
-                    AddReadOnly("Duration (s)", () => cue.DurationSeconds?.ToString("0.###") ?? "");
+                    AddChoice("Effect", () => cue.Effects, () => cue.AssignedEffect, effect => cue.AssignedEffect = effect, effect => effect.Label);
+                    AddText("Start (s)", () => cue.StartSeconds.ToString("G"), cue.SetStart);
+                    if (cue.EndSeconds is not null)
+                        AddText("End (s)", () => cue.EndSeconds?.ToString("G") ?? "", cue.SetEnd);
                 }
+                else
+                {
+                    AddChoice("Scene", () => cue.Scenes, () => cue.AssignedScene, scene => cue.AssignedScene = scene, scene => scene.Label);
+                    AddReadOnly("Start (s)", () => cue.StartSeconds.ToString("0.###"));
+                    if (cue.EndSeconds is not null)
+                        AddReadOnly("End (s)", () => cue.EndSeconds?.ToString("0.###") ?? "");
+                }
+                if (cue.EndSeconds is not null)
+                    AddReadOnly("Duration (s)", () => cue.DurationSeconds?.ToString("0.###") ?? "");
                 break;
             case NameProperties item:
                 AddText("Name", () => item.Name, name => item.Name = name);

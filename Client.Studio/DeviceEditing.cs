@@ -40,10 +40,26 @@ public sealed partial class MainViewModel
         return project with
         {
             Devices = devices.Select(d => d with { Strips = d.Strips.ToList() }).ToList(),
+            DemoRows = KeepRows(project.DemoRows),
+            DemoCues = KeepCues(project.DemoRows, project.DemoCues),
+            Playlist = project.Playlist.Select(entry => entry with
+            {
+                Rows = KeepRows(entry.Rows),
+                Cues = KeepCues(entry.Rows, entry.Cues)
+            }).ToList(),
             Scenes = project.Scenes.Select(s => s with
             {
                 Layers = s.Layers.Where(layer => stripIds.Contains(layer.StripId)).ToList()
             }).ToList()
         };
+
+        List<TimelineRow> KeepRows(List<TimelineRow> rows) =>
+            rows.Where(row => stripIds.Contains(row.StripId)).ToList();
+
+        List<Cue> KeepCues(List<TimelineRow> rows, List<Cue> cues)
+        {
+            var removed = rows.Where(row => !stripIds.Contains(row.StripId)).Select(row => row.Id).ToHashSet();
+            return cues.Where(cue => cue.RowId is not Guid rowId || !removed.Contains(rowId)).ToList();
+        }
     }
 }

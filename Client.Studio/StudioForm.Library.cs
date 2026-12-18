@@ -226,7 +226,7 @@ public sealed partial class StudioForm
         if (busy || node?.TreeView != library || !IsManageable(node) || node.Tag is not Item item) return;
         if (item.Kind == "Effect" && model.IsEffectInUse(item.Id))
         {
-            status.Text = "This effect is in use. Reassign or remove its layers first.";
+            status.Text = "This effect is in use. Reassign or remove its layers or cues first.";
             return;
         }
 
